@@ -1,119 +1,131 @@
-# 🏠 Laravel Statecraft Wiki
+# 🎯 Laravel Statecraft
 
-## 🚀 Advanced State Machine Implementation for Laravel
+**Advanced State Machine implementation for Laravel applications**
 
-Welcome to the comprehensive documentation for Laravel Statecraft - A powerful state machine implementation that provides declarative state management through YAML configuration.
+Laravel Statecraft provides declarative state management through YAML configuration. Build complex workflows with conditional transitions, guards, actions, and comprehensive state tracking - perfect for order processing, user workflows, approval systems, and any application requiring sophisticated state management.
 
-## 🌟 What is Laravel Statecraft?
+## 🌟 Why Laravel Statecraft?
 
-Laravel Statecraft is a sophisticated state machine package that revolutionizes how you manage complex workflows in Laravel applications. It provides:
+- **📄 YAML-Driven**: Define state machines in simple, readable YAML files
+- **🔄 Flexible Transitions**: Conditional transitions with guards and actions
+- **🎯 Event System**: Built-in events for state changes and transitions
+- **📊 State History**: Track all state changes with timestamps
+- **🛡️ Guards & Actions**: Pre/post transition validation and processing
+- **🔗 Model Integration**: Seamless Eloquent model integration
+- **🎨 CLI Tools**: Artisan commands for state machine management
+- **📈 Visualization**: Export state machines to Mermaid diagrams
+- **🧪 Test-Friendly**: Built-in testing utilities
 
-• 🔄 **YAML-based state definitions** - Define state machines in clean, readable YAML files
-• ✅ **Guard & Action system** - Pre/post transition validation and processing
-• 📊 **State history tracking** - Complete audit trail of all state changes
-• 🎯 **Event-driven architecture** - Built-in events for state changes and transitions
-• ⚡ **Performance optimized** - Caching support and efficient state management
-• 🧪 **Test-friendly** - Comprehensive testing utilities
-• 🛠️ **Artisan integration** - Powerful CLI tools for state machine management
+## ⚡ Quick Start
 
-## 🚀 Quick Navigation
+### 1. Install the Package
+```bash
+composer require grazulex/laravel-statecraft
+```
 
-### 🎯 Getting Started
-Perfect for newcomers to Laravel Statecraft
+### 2. Create Your First State Machine
+```bash
+php artisan statecraft:make OrderStateMachine --model=Order
+```
 
-• [📖 Installation & Setup](Installation-&-Setup) - Installation, configuration, and your first state machine
-• [💡 Examples Collection](Examples-Collection) - Complete working examples and templates  
-• [🎓 Basic Usage Guide](Basic-Usage-Guide) - How to use state machines in your Laravel application
+### 3. Define States and Transitions in YAML
+```yaml
+# state-machines/OrderStateMachine.yaml
+name: OrderStateMachine
+model: App\Models\Order
+initial_state: pending
 
-### 📚 Core Documentation
-Essential guides for mastering Laravel Statecraft
+states:
+  - name: pending
+    description: Order is pending payment
+  - name: paid
+    description: Order has been paid
+  - name: shipped
+    description: Order has been shipped
 
-• [📋 YAML Configuration](YAML-Configuration) - Complete YAML schema documentation
-• [🛡️ Guards & Actions](Guards-&-Actions) - Guards, actions, and guard expressions
-• [🎯 Events System](Events-System) - State machine events and listeners
-• [📊 State History](State-History) - State tracking and history management
+transitions:
+  - name: pay
+    from: pending
+    to: paid
+    guard: PaymentGuard
+    action: ProcessPayment
+  
+  - name: ship
+    from: paid
+    to: shipped
+    action: CreateShipment
+```
 
-### 🔧 Advanced Features
-For power users and complex scenarios
+### 4. Add the Trait to Your Model
+```php
+use Grazulex\LaravelStatecraft\HasStateMachine;
 
-• [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration options
-• [🧪 Testing Guide](Testing-Guide) - Testing state machines and workflows
-• [🛠️ Console Commands](Console-Commands) - Complete CLI reference
-• [🔄 User Workflow](User-Workflow-Guide) - Advanced workflow patterns
+class Order extends Model
+{
+    use HasStateMachine;
+    
+    protected $stateMachine = 'OrderStateMachine';
+}
+```
 
-### 🎨 Examples & Use Cases
-Domain-specific documentation and examples
+### 5. Use State Transitions
+```php
+$order = Order::create(['amount' => 100]);
 
-• [📦 Order Workflow](Order-Workflow-Example) - E-commerce order processing
-• [📝 Article Publishing](Article-Publishing-Example) - Content management workflows
-• [👤 User Subscription](User-Subscription-Example) - Subscription management
-• [⚡ Event Usage](Event-Usage-Example) - Event-driven patterns
+// Check current state
+$order->getCurrentState(); // 'pending'
 
-## 🎓 Learning Paths
+// Transition to next state
+$order->transitionTo('pay');
+$order->getCurrentState(); // 'paid'
 
-### 👶 Beginner Path
-Start here if you're new to Laravel Statecraft
+// Check if transition is possible
+$order->canTransitionTo('ship'); // true
+```
 
-1. [📖 Installation & Setup](Installation-&-Setup) - Install and create your first state machine
-2. [💡 Examples Collection](Examples-Collection) - Explore basic examples
-3. [🎓 Basic Usage Guide](Basic-Usage-Guide) - Learn to use state machines in controllers
+## 🎯 Use Cases
 
-### 👨‍💻 Intermediate Path  
-Ready to dive deeper?
+Laravel Statecraft excels in scenarios requiring complex state management:
 
-1. [📋 YAML Configuration](YAML-Configuration) - Master YAML state definitions
-2. [🛡️ Guards & Actions](Guards-&-Actions) - Add validation and processing logic
-3. [🎯 Events System](Events-System) - Implement event-driven workflows
-4. [📊 State History](State-History) - Track and audit state changes
+- **📦 Order Processing** - E-commerce order workflows with payment, fulfillment, and shipping
+- **👥 User Registration** - Multi-step user onboarding and verification processes
+- **📝 Approval Systems** - Document review, request approval, and content moderation
+- **📰 Content Publishing** - Article drafting, review, and publication workflows
+- **💳 Subscription Management** - User subscription lifecycle and payment handling
 
-### 🚀 Advanced Path
-Become a Laravel Statecraft expert
+## 📚 Documentation
 
-1. [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration patterns
-2. [🧪 Testing Guide](Testing-Guide) - Comprehensive testing strategies
-3. [🛠️ Console Commands](Console-Commands) - Master command-line tools
-4. [🔄 User Workflow](User-Workflow-Guide) - Complex workflow patterns
+Ready to dive deeper? Our comprehensive guides will get you up to speed:
 
-## 🔍 Quick Reference
+### Getting Started
+- [Installation & Setup](Installation-&-Setup) - Install and configure Laravel Statecraft
+- [Basic Usage Guide](Basic-Usage-Guide) - Learn the fundamentals
+- [Your First State Machine](Configuration-Guide) - Step-by-step tutorial
 
-| Topic | Documentation | Description |
-|-------|---------------|-------------|
-| Quick Start | [Installation & Setup](Installation-&-Setup) | Installation and first state machine |
-| Examples | [Examples Collection](Examples-Collection) | Working examples and templates |
-| YAML Syntax | [YAML Configuration](YAML-Configuration) | Complete YAML schema reference |
-| Guards | [Guards & Actions](Guards-&-Actions) | Validation and action logic |
-| Events | [Events System](Events-System) | Event-driven patterns |
-| History | [State History](State-History) | State tracking and auditing |
-| Testing | [Testing Guide](Testing-Guide) | Testing strategies |
-| CLI Tools | [Console Commands](Console-Commands) | Command-line interface |
-| Configuration | [Configuration Guide](Configuration-Guide) | Advanced configuration |
+### Core Concepts
+- [YAML Configuration](YAML-Configuration) - Complete YAML syntax reference
+- [Guards & Actions](Guards-&-Actions) - Implement conditional logic and side effects
+- [Events System](Events-System) - Handle state change events
+- [State History](State-History) - Track and audit state changes
 
-## 💡 Popular Use Cases
+### Advanced Topics
+- [Console Commands](Console-Commands) - CLI tools and utilities
+- [Testing Guide](Testing-Guide) - Test your state machines effectively
 
-### 🔥 Most Common
-• Order processing workflows → [Order Workflow Example](Order-Workflow-Example)
-• User registration flows → [User Subscription Example](User-Subscription-Example)  
-• Content approval systems → [Article Publishing Example](Article-Publishing-Example)
+### Examples
+- [Order Workflow Example](Order-Workflow-Example) - Complete e-commerce order processing
+- [Article Publishing Example](Article-Publishing-Example) - Content management workflow
+- [User Subscription Example](User-Subscription-Example) - Subscription lifecycle management
+- [Event Usage Example](Event-Usage-Example) - Working with state machine events
+- [Examples Collection](Examples-Collection) - More real-world examples
 
-### 🎯 Business Logic
-• Complex conditional transitions → [Guards & Actions](Guards-&-Actions)
-• Event-driven workflows → [Events System](Events-System)
-• State audit trails → [State History](State-History)
+## 🚀 What's Next?
 
-### ⚡ Advanced Integration
-• Custom guard expressions → [Guards & Actions](Guards-&-Actions)
-• Complex workflow patterns → [User Workflow Guide](User-Workflow-Guide)
-• Testing strategies → [Testing Guide](Testing-Guide)
+1. **[Install Laravel Statecraft](Installation-&-Setup)** and get up and running in minutes
+2. **[Follow the Basic Usage Guide](Basic-Usage-Guide)** to understand core concepts
+3. **[Explore Examples](Examples-Collection)** to see real-world implementations
+4. **[Join our Community](https://github.com/Grazulex/laravel-statecraft)** and contribute to the project
 
-## 🤝 Community & Support
+---
 
-• 📚 Complete Documentation: Browse our organized documentation in this wiki
-• 💡 Examples: Extensive [examples collection](Examples-Collection) with real-world use cases
-• 🐛 Issues: Report bugs and request features on the main repository
-• 💬 Discussions: Join the community discussions for questions and tips
-
-### 🚀 Ready to get started?
-
-[📖 Start with the Installation & Setup Guide](Installation-&-Setup) or explore our [💡 Examples Collection](Examples-Collection)
-
-Transform your Laravel workflows today with Laravel Statecraft!
+**Ready to transform your Laravel application's state management?** Let's get started! 🎯

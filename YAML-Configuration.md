@@ -1,123 +1,124 @@
-# 📋 YAML Configuration
+# 📄 YAML Configuration
 
-Master the complete YAML syntax for defining state machines in Laravel Statecraft.
+This guide covers the complete YAML syntax for defining state machines in Laravel Statecraft. YAML files provide a clean, readable way to define your state machine logic.
 
-## 📖 Overview
+## 📁 File Location
 
-Laravel Statecraft uses YAML files to define state machines in a clean, readable format. These files are stored in the `state-machines/` directory and follow a specific schema.
-
-## 🏗️ Basic YAML Structure
-
-### Minimal State Machine
-
-```yaml
-name: OrderStateMachine
-model: App\Models\Order
-initial_state: pending
-
-states:
-  - name: pending
-    description: Order awaiting payment
-  - name: paid
-    description: Order has been paid
-
-transitions:
-  - name: pay
-    from: pending
-    to: paid
+State machine YAML files are stored in:
+```
+resources/state-machines/
+├── OrderStateMachine.yaml
+├── UserStateMachine.yaml
+└── ArticleStateMachine.yaml
 ```
 
-### Complete YAML Schema
+## 🏗️ Basic Structure
+
+Every state machine YAML file follows this basic structure:
 
 ```yaml
-# Required: State machine name (must match filename)
-name: OrderStateMachine
+name: StateMachineName
+model: App\Models\ModelName
+initial_state: initial_state_name
+field: status  # Optional: custom field name (defaults to 'status')
 
-# Required: Eloquent model class
-model: App\Models\Order
-
-# Required: Initial state when model is created
-initial_state: pending
-
-# Optional: State machine description
-description: "Order processing workflow"
-
-# Optional: Configuration options
-config:
-  enable_history: true
-  enable_events: true
-
-# Required: List of all possible states
 states:
-  - name: pending
-    description: "Order is pending payment"
-    metadata:
-      color: "#FFA500"
-      icon: "clock"
-  
-  - name: paid
-    description: "Order has been paid"
-    metadata:
-      color: "#00FF00"
-      icon: "check"
+  - name: state_one
+    description: Description of state one
+  - name: state_two
+    description: Description of state two
 
-# Required: State transitions
 transitions:
-  - name: pay
-    description: "Process payment for order"
-    from: pending
-    to: paid
-    guard: PaymentGuard
-    action: ProcessPayment
-    metadata:
-      requires_confirmation: true
+  - name: transition_name
+    from: source_state
+    to: target_state
+    guard: GuardClass
+    action: ActionClass
 ```
 
-## 🎯 States Configuration
+## 🎯 State Machine Properties
 
-### Basic State Definition
+### Required Properties
 
+#### `name`
+The unique identifier for your state machine:
+```yaml
+name: OrderStateMachine
+```
+
+#### `model`
+The Eloquent model class this state machine applies to:
+```yaml
+model: App\Models\Order
+```
+
+#### `initial_state`
+The default state for new model instances:
+```yaml
+initial_state: pending
+```
+
+### Optional Properties
+
+#### `field`
+The database column that stores the current state (defaults to `status`):
+```yaml
+field: current_status
+```
+
+#### `description`
+Human-readable description of the state machine:
+```yaml
+description: "Manages the complete order lifecycle from creation to delivery"
+```
+
+## 🔄 States Configuration
+
+### Simple State List
+For basic state machines, use a simple array:
+```yaml
+states: [draft, pending, approved, rejected, completed]
+```
+
+### Detailed State Objects
+For more complex state machines with metadata:
 ```yaml
 states:
   - name: pending
-    description: "Order awaiting payment"
-  
+    description: Order is awaiting payment
+    metadata:
+      color: yellow
+      icon: clock
+      
+  - name: paid
+    description: Payment has been processed
+    metadata:
+      color: green
+      icon: check-circle
+      
+  - name: cancelled
+    description: Order was cancelled by customer
+    metadata:
+      color: red
+      icon: x-circle
+      final: true  # Mark as final state
+```
+
+### State Metadata
+Add custom metadata to states for UI rendering or business logic:
+```yaml
+states:
   - name: processing
-    description: "Order is being processed"
+    description: Order is being processed
+    metadata:
+      estimated_duration: 24  # hours
+      requires_notification: true
+      department: fulfillment
 ```
 
-### States with Metadata
-
-```yaml
-states:
-  - name: pending
-    description: "Order awaiting payment"
-    metadata:
-      color: "#FFA500"
-      icon: "clock"
-      department: "sales"
-      priority: "normal"
-  
-  - name: shipped
-    description: "Order has been shipped"
-    metadata:
-      color: "#0066CC"
-      icon: "truck"
-      department: "logistics"
-      requires_tracking: true
-```
-
-### State Validation Rules
-
-States must follow these rules:
-- **Unique names**: Each state name must be unique
-- **Valid identifiers**: Names must be valid PHP identifiers (no spaces, special characters)
-- **Initial state**: Must exist in the states list
-
-## 🔄 Transitions Configuration
+## ⚡ Transitions Configuration
 
 ### Basic Transition
-
 ```yaml
 transitions:
   - name: pay
@@ -125,391 +126,329 @@ transitions:
     to: paid
 ```
 
-### Transition with Single Guard and Action
-
+### Transition with Guard
 ```yaml
 transitions:
-  - name: process
-    description: "Start processing the order"
+  - name: approve
+    from: pending
+    to: approved
+    guard: ManagerGuard
+```
+
+### Transition with Action
+```yaml
+transitions:
+  - name: ship
     from: paid
-    to: processing
-    guard: InventoryGuard
-    action: StartProcessing
+    to: shipped
+    action: CreateShipmentAction
+```
+
+### Transition with Both Guard and Action
+```yaml
+transitions:
+  - name: process_payment
+    from: pending
+    to: paid
+    guard: PaymentValidationGuard
+    action: ProcessPaymentAction
 ```
 
 ### Multiple Source States
-
+Allow transitions from multiple states:
 ```yaml
 transitions:
   - name: cancel
     from: [pending, paid, processing]
     to: cancelled
-    action: CancelOrder
+    action: RefundPaymentAction
 ```
 
-### Multiple Guards and Actions
-
-```yaml
-transitions:
-  - name: ship
-    from: processing
-    to: shipped
-    guards: [InventoryGuard, AddressVerificationGuard]
-    actions: [CreateShipment, NotifyCustomer, UpdateInventory]
-```
-
-### Transitions with Metadata
-
+### Transition Metadata
+Add metadata for UI or business logic:
 ```yaml
 transitions:
   - name: expedite
     from: processing
-    to: shipped
+    to: expedited
     guard: IsVIPCustomer
-    action: ExpediteShipping
+    action: ExpediteOrder
     metadata:
       cost: 25.00
-      requires_approval: true
-      max_weight: 10
+      description: "Rush processing for VIP customers"
+      requires_approval: false
 ```
 
 ## 🛡️ Guards Configuration
 
-Guards validate whether a transition can occur.
-
 ### Simple Guard
-
+Reference a guard class:
 ```yaml
-transitions:
-  - name: pay
-    from: pending
-    to: paid
-    guard: PaymentGuard
+guard: PaymentGuard
 ```
 
-### Multiple Guards (AND logic)
-
+### Method-based Guard
+Use a method from your model:
 ```yaml
-transitions:
-  - name: ship
-    from: processing
-    to: shipped
-    guards: [InventoryGuard, AddressGuard]
+guard: canBeShipped  # Calls $model->canBeShipped()
 ```
 
-### Guard with Configuration
+### Complex Guard Expressions
+Combine multiple guards with logical operators:
 
+#### AND Logic
+All guards must pass:
 ```yaml
-transitions:
-  - name: process_large_order
-    from: paid
-    to: processing
-    guard: 
-      class: MinimumAmountGuard
-      config:
-        minimum_amount: 1000
-        currency: "USD"
+guard:
+  and:
+    - IsManager
+    - HasMinimumAmount
+    - not: IsBlacklisted
 ```
 
-## ⚡ Actions Configuration
+#### OR Logic
+At least one guard must pass:
+```yaml
+guard:
+  or:
+    - IsAdmin
+    - IsOwner
+    - IsVIPCustomer
+```
 
-Actions execute during state transitions.
+#### Mixed Logic
+Combine AND/OR logic:
+```yaml
+guard:
+  and:
+    - or:
+        - IsManager
+        - IsAdmin
+    - HasValidPayment
+    - not: IsBlacklisted
+```
+
+### Inline Guard Expressions
+Define simple conditions inline:
+```yaml
+guard: "amount > 100"  # Simple expression
+```
+
+## ⚙️ Actions Configuration
 
 ### Simple Action
+Reference an action class:
+```yaml
+action: SendEmailAction
+```
+
+### Method-based Action
+Use a method from your model:
+```yaml
+action: sendNotification  # Calls $model->sendNotification()
+```
+
+### Multiple Actions
+Execute multiple actions in sequence:
+```yaml
+action:
+  - ProcessPaymentAction
+  - SendConfirmationEmail
+  - UpdateInventory
+```
+
+### Action with Parameters
+Pass parameters to actions:
+```yaml
+action:
+  class: SendEmailAction
+  parameters:
+    template: order_confirmation
+    priority: high
+```
+
+## 📋 Complete Example
+
+Here's a comprehensive order workflow example:
 
 ```yaml
+name: OrderWorkflow
+model: App\Models\Order
+initial_state: draft
+field: status
+description: "Complete e-commerce order processing workflow"
+
+states:
+  - name: draft
+    description: Order is being created
+    metadata:
+      editable: true
+      
+  - name: pending
+    description: Order is awaiting payment
+    metadata:
+      color: yellow
+      
+  - name: paid
+    description: Payment has been processed
+    metadata:
+      color: blue
+      
+  - name: processing
+    description: Order is being fulfilled
+    metadata:
+      color: orange
+      estimated_duration: 24
+      
+  - name: shipped
+    description: Order has been shipped
+    metadata:
+      color: purple
+      
+  - name: delivered
+    description: Order has been delivered
+    metadata:
+      color: green
+      final: true
+      
+  - name: cancelled
+    description: Order was cancelled
+    metadata:
+      color: red
+      final: true
+      
+  - name: returned
+    description: Order was returned
+    metadata:
+      color: gray
+      final: true
+
 transitions:
+  - name: submit
+    from: draft
+    to: pending
+    guard:
+      and:
+        - hasValidItems
+        - hasShippingAddress
+    action: notifyPaymentDue
+    
   - name: pay
     from: pending
     to: paid
-    action: ProcessPayment
-```
-
-### Multiple Actions (executed in order)
-
-```yaml
-transitions:
+    guard:
+      and:
+        - PaymentGuard
+        - not: IsBlacklisted
+    action:
+      - ProcessPaymentAction
+      - SendConfirmationEmail
+    metadata:
+      requires_payment: true
+      
+  - name: process
+    from: paid
+    to: processing
+    guard: hasInventory
+    action:
+      - ReserveInventory
+      - NotifyWarehouse
+      
   - name: ship
     from: processing
     to: shipped
-    actions: [CreateShipment, SendTrackingEmail, UpdateInventory]
-```
-
-### Action with Configuration
-
-```yaml
-transitions:
-  - name: send_reminder
-    from: pending
-    to: pending
+    guard:
+      and:
+        - isPackaged
+        - hasShippingLabel
     action:
-      class: SendReminderEmail
-      config:
-        template: "order_reminder"
-        delay_hours: 24
+      - CreateShipment
+      - SendTrackingInfo
+      
+  - name: deliver
+    from: shipped
+    to: delivered
+    action:
+      - MarkAsDelivered
+      - SendDeliveryConfirmation
+      
+  - name: cancel
+    from: [draft, pending, paid]
+    to: cancelled
+    action:
+      - RefundPayment
+      - SendCancellationEmail
+      
+  - name: return
+    from: delivered
+    to: returned
+    guard: isWithinReturnPeriod
+    action:
+      - ProcessReturn
+      - InitiateRefund
 ```
 
-## 🔍 Guard Expressions
+## 🔧 Advanced Features
 
-For complex conditional logic, use guard expressions:
-
-### Boolean Operators
-
+### Conditional Transitions
+Use complex conditions:
 ```yaml
 transitions:
-  - name: approve_order
+  - name: auto_approve
     from: pending
     to: approved
     guard:
       and:
-        - IsCustomerVerified
-        - HasValidPaymentMethod
-        - or:
-          - IsVIPCustomer
-          - IsManagerApproved
+        - "amount < 1000"
+        - IsRegularCustomer
+        - not: RequiresManualReview
 ```
 
-### Negation
+### Nested State Machines
+Reference other state machines:
+```yaml
+states:
+  - name: payment_processing
+    description: Processing payment
+    sub_state_machine: PaymentStateMachine
+```
 
+### Time-based Transitions
+Configure automatic transitions:
 ```yaml
 transitions:
-  - name: reject
+  - name: auto_cancel
     from: pending
-    to: rejected
-    guard:
-      not: IsBlacklisted
+    to: cancelled
+    trigger: timeout
+    delay: 24h  # Cancel after 24 hours
+    action: SendTimeoutNotification
 ```
 
-### Complex Expression
+## ✅ Validation
 
-```yaml
-transitions:
-  - name: expedite
-    from: processing
-    to: shipped
-    guard:
-      and:
-        - or:
-          - IsVIPCustomer
-          - HasExpressShipping
-        - not: IsInternationalOrder
-        - InventoryGuard
-```
+Laravel Statecraft validates your YAML configuration. Common validation rules:
 
-## ⚙️ Configuration Options
+- All referenced states must be defined
+- Transitions must reference valid states
+- Guard and action classes must exist
+- No circular dependencies
+- Initial state must be defined
 
-### State Machine Configuration
-
-```yaml
-name: OrderStateMachine
-model: App\Models\Order
-initial_state: pending
-
-# Configuration block
-config:
-  # Enable state history tracking
-  enable_history: true
-  
-  # Enable event firing
-  enable_events: true
-  
-  # Custom state field name (default: 'status')
-  state_field: 'current_state'
-  
-  # Validation rules
-  strict_transitions: true
-  
-  # Custom namespaces
-  guards_namespace: "App\\OrderGuards"
-  actions_namespace: "App\\OrderActions"
-```
-
-### Global Metadata
-
-```yaml
-name: OrderStateMachine
-model: App\Models\Order
-initial_state: pending
-
-# Global metadata
-metadata:
-  version: "1.0"
-  author: "Development Team"
-  created_at: "2024-01-01"
-  tags: ["e-commerce", "orders"]
-
-states:
-  # ... states definition
-```
-
-## 📁 File Organization
-
-### Single File Structure
-
-```
-state-machines/
-├── OrderStateMachine.yaml
-├── UserRegistrationStateMachine.yaml
-└── ArticleWorkflow.yaml
-```
-
-### Directory Structure (for complex workflows)
-
-```
-state-machines/
-├── order/
-│   ├── OrderStateMachine.yaml
-│   ├── RefundStateMachine.yaml
-│   └── PaymentStateMachine.yaml
-├── user/
-│   ├── RegistrationStateMachine.yaml
-│   └── SubscriptionStateMachine.yaml
-└── content/
-    ├── ArticleStateMachine.yaml
-    └── CommentModerationStateMachine.yaml
-```
-
-## ✅ Best Practices
-
-### Naming Conventions
-
-```yaml
-# Good: Clear, descriptive names
-name: OrderProcessingStateMachine
-states:
-  - name: awaiting_payment
-  - name: payment_confirmed
-  - name: being_processed
-
-transitions:
-  - name: confirm_payment
-    from: awaiting_payment
-    to: payment_confirmed
-```
-
-### Documentation
-
-```yaml
-name: OrderStateMachine
-description: "Handles the complete order lifecycle from creation to delivery"
-
-states:
-  - name: pending
-    description: "Order created but payment not yet processed"
-  
-transitions:
-  - name: pay
-    description: "Process customer payment and move to paid state"
-    from: pending
-    to: paid
-```
-
-### Logical Grouping
-
-```yaml
-# Group related transitions
-transitions:
-  # Payment flow
-  - name: pay
-    from: pending
-    to: paid
-  
-  - name: refund
-    from: paid
-    to: refunded
-  
-  # Fulfillment flow
-  - name: process
-    from: paid
-    to: processing
-  
-  - name: ship
-    from: processing
-    to: shipped
-```
-
-## 🚨 Common Validation Errors
-
-### Missing Required Fields
-
-```yaml
-# ❌ Invalid: Missing required fields
-name: OrderStateMachine
-# Missing: model, initial_state, states, transitions
-```
-
-### Invalid State References
-
-```yaml
-# ❌ Invalid: Referenced state doesn't exist
-states:
-  - name: pending
-  - name: paid
-
-transitions:
-  - name: process
-    from: paid
-    to: processing  # Error: 'processing' state not defined
-```
-
-### Circular Dependencies
-
-```yaml
-# ❌ Invalid: Circular transition
-transitions:
-  - name: transition_a
-    from: state_a
-    to: state_b
-    guard: TransitionBGuard
-  
-  - name: transition_b
-    from: state_b
-    to: state_a
-    guard: TransitionAGuard  # Potential circular dependency
-```
-
-## 🛠️ Validation Tools
-
-### Validate YAML Files
-
+Use the validation command:
 ```bash
-# Validate all state machines
-php artisan statecraft:validate --all
-
-# Validate specific state machine
-php artisan statecraft:validate OrderStateMachine
-
-# Show detailed validation output
-php artisan statecraft:validate --verbose
+php artisan statecraft:validate OrderWorkflow
 ```
 
-### Export to Mermaid Diagram
+## 🚀 What's Next?
 
-```bash
-# Export state machine to Mermaid diagram
-php artisan statecraft:export OrderStateMachine --format=mermaid
+Now that you understand YAML configuration:
 
-# Export to file
-php artisan statecraft:export OrderStateMachine --format=mermaid --output=order-diagram.md
-```
+1. **[Learn Guards & Actions](Guards-&-Actions)** - Implement business logic
+2. **[Explore Examples](Examples-Collection)** - See complete workflows
+3. **[Set up Events](Events-System)** - Handle state change notifications
+4. **[Test Your State Machine](Testing-Guide)** - Ensure everything works
 
-## 🚀 Next Steps
+---
 
-Now that you understand YAML configuration, explore:
-
-### Implementation
-- [🛡️ Guards & Actions](Guards-&-Actions) - Implement business logic
-- [🎯 Events System](Events-System) - Add event-driven workflows
-- [📊 State History](State-History) - Track state changes
-
-### Examples
-- [📦 Order Workflow](Order-Workflow-Example) - Complete order processing example
-- [📝 Article Publishing](Article-Publishing-Example) - Content management workflow
-- [👤 User Subscription](User-Subscription-Example) - Subscription management
-
-### Advanced Topics
-- [🧪 Testing Guide](Testing-Guide) - Test your state machines
-- [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration
-- [🛠️ Console Commands](Console-Commands) - Master the CLI tools
-
-Ready to add business logic? Check out [🛡️ Guards & Actions](Guards-&-Actions)!
+**Need help with complex workflows?** Check out our [examples collection](Examples-Collection) for real-world implementations.

@@ -1,38 +1,41 @@
-# 📖 Installation & Setup
+# 📦 Installation & Setup
 
-Welcome to Laravel Statecraft! This guide will help you get started with advanced state machine implementation for Laravel applications.
+This guide will walk you through installing and configuring Laravel Statecraft in your Laravel application.
 
-## 📦 Installation
+## 🔧 Requirements
 
-### Requirements
+Laravel Statecraft requires:
 
-- PHP ^8.1
-- Laravel ^10.0 || ^11.0
+- **PHP**: 8.1 or higher
+- **Laravel**: 10.x or 11.x
+- **Composer**: For package management
 
-### Install via Composer
+## 📥 Installation
 
-Install the package via Composer:
+### 1. Install via Composer
+
+Install Laravel Statecraft using Composer:
 
 ```bash
 composer require grazulex/laravel-statecraft
 ```
 
 > **💡 Auto-Discovery**  
-> The service provider will be automatically registered thanks to Laravel's package auto-discovery.
+> The service provider will be automatically registered thanks to Laravel's package auto-discovery feature.
 
-### Publish Configuration
+### 2. Publish Configuration
 
-Publish the configuration file:
+Publish the configuration file to customize Laravel Statecraft:
 
 ```bash
 php artisan vendor:publish --tag=statecraft-config
 ```
 
-This will create `config/statecraft.php` with default configuration options.
+This creates `config/statecraft.php` with the default configuration.
 
-### Publish Migrations (Optional)
+### 3. Publish Migrations (Optional)
 
-If you want to use state history tracking, publish and run the migrations:
+If you want to track state history, publish and run the migrations:
 
 ```bash
 php artisan vendor:publish --tag=statecraft-migrations
@@ -41,76 +44,88 @@ php artisan migrate
 
 This creates the `state_machine_histories` table for tracking state changes.
 
-## 🚀 Quick Start
+## ⚙️ Configuration
 
-### 1. Create a State Machine Definition
+The configuration file `config/statecraft.php` contains several important settings:
 
-Generate a new state machine using the Artisan command:
+### State Machine Directory
+
+```php
+'state_machines_path' => resource_path('state-machines'),
+```
+
+Defines where your YAML state machine definitions are stored.
+
+### History Tracking
+
+```php
+'enable_history' => true,
+```
+
+Enable or disable state change history tracking.
+
+### Cache Settings
+
+```php
+'cache' => [
+    'enabled' => true,
+    'ttl' => 3600, // 1 hour
+    'prefix' => 'statecraft',
+],
+```
+
+Configure caching for improved performance.
+
+### Event Broadcasting
+
+```php
+'events' => [
+    'enabled' => true,
+    'broadcast' => false,
+],
+```
+
+Control event firing and broadcasting.
+
+## 📁 Directory Structure
+
+After installation, create the following directory structure:
+
+```
+resources/
+├── state-machines/           # YAML state machine definitions
+│   ├── OrderStateMachine.yaml
+│   ├── UserStateMachine.yaml
+│   └── ...
+└── ...
+
+app/
+├── StateMachine/
+│   ├── Guards/              # Guard classes
+│   │   ├── PaymentGuard.php
+│   │   └── ...
+│   └── Actions/             # Action classes
+│       ├── ProcessPayment.php
+│       └── ...
+```
+
+## 🏗️ Create Your First State Machine
+
+### 1. Generate State Machine Files
+
+Use the Artisan command to generate your state machine:
 
 ```bash
 php artisan statecraft:make OrderStateMachine --model=Order
 ```
 
 This creates:
-- `state-machines/OrderStateMachine.yaml` - State machine definition
-- `app/Guards/` directory for guard classes
-- `app/Actions/` directory for action classes
+- `resources/state-machines/OrderStateMachine.yaml` - State machine definition
+- Example guard and action classes
 
-### 2. Define Your State Machine in YAML
+### 2. Configure Your Model
 
-Edit the generated `state-machines/OrderStateMachine.yaml`:
-
-```yaml
-name: OrderStateMachine
-model: App\Models\Order
-initial_state: pending
-
-states:
-  - name: pending
-    description: Order is pending payment
-  - name: paid
-    description: Order has been paid
-  - name: processing
-    description: Order is being processed
-  - name: shipped
-    description: Order has been shipped
-  - name: delivered
-    description: Order has been delivered
-  - name: cancelled
-    description: Order was cancelled
-
-transitions:
-  - name: pay
-    from: pending
-    to: paid
-    guard: PaymentGuard
-    action: ProcessPayment
-  
-  - name: process
-    from: paid
-    to: processing
-    action: StartProcessing
-  
-  - name: ship
-    from: processing
-    to: shipped
-    guard: InventoryGuard
-    action: CreateShipment
-  
-  - name: deliver
-    from: shipped
-    to: delivered
-    action: MarkAsDelivered
-  
-  - name: cancel
-    from: [pending, paid, processing]
-    to: cancelled
-    action: CancelOrder
-```
-
-### 3. Add the Trait to Your Model
-
-Update your Eloquent model to use the state machine:
+Add the `HasStateMachine` trait to your Eloquent model:
 
 ```php
 <?php
@@ -118,25 +133,25 @@ Update your Eloquent model to use the state machine:
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Grazulex\LaravelStatecraft\HasStateMachine;
+use Grazulex\LaravelStatecraft\Traits\HasStateMachine;
 
 class Order extends Model
 {
     use HasStateMachine;
-    
+
     protected $stateMachine = 'OrderStateMachine';
-    
+
     protected $fillable = [
-        'customer_id',
-        'total',
-        'status', // This field will store the current state
+        'amount',
+        'customer_email',
+        'status', // This will store the current state
     ];
 }
 ```
 
-### 4. Create Database Migration
+### 3. Add State Column to Migration
 
-Ensure your model's table has a state field:
+Ensure your model's table has a column to store the current state:
 
 ```php
 <?php
@@ -149,116 +164,83 @@ return new class extends Migration
 {
     public function up()
     {
-        Schema::create('orders', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('customer_id');
-            $table->decimal('total', 10, 2);
-            $table->string('status')->default('pending'); // State field
-            $table->timestamps();
+        Schema::table('orders', function (Blueprint $table) {
+            $table->string('status')->default('pending')->after('amount');
         });
     }
 
     public function down()
     {
-        Schema::dropIfExists('orders');
+        Schema::table('orders', function (Blueprint $table) {
+            $table->dropColumn('status');
+        });
     }
 };
 ```
 
-### 5. Basic Usage
+## ✅ Verify Installation
 
-Now you can use state transitions in your application:
+Test that everything is working correctly:
 
 ```php
-// Create a new order (starts in 'pending' state)
+<?php
+
+use App\Models\Order;
+
+// Create an order
 $order = Order::create([
-    'customer_id' => 1,
-    'total' => 100.00
+    'amount' => 100.00,
+    'customer_email' => 'customer@example.com'
 ]);
 
-// Check current state
-echo $order->currentState(); // 'pending'
+// Check initial state
+echo $order->getCurrentState(); // Should output: pending
 
-// Transition to next state
-$order->transition('pay'); // Moves to 'paid' state
-
-// Check if transition is possible
-if ($order->canTransition('process')) {
-    $order->transition('process');
-}
-
-// Get available transitions
-$availableTransitions = $order->availableTransitions();
-// Returns: ['process'] (if in 'paid' state)
-
-// Get state history (if enabled)
-$history = $order->stateHistory();
+// Verify state machine is loaded
+$stateMachine = $order->getStateMachine();
+echo $stateMachine->getName(); // Should output: OrderStateMachine
 ```
 
-## ⚙️ Configuration
-
-The configuration file `config/statecraft.php` provides several options:
-
-```php
-return [
-    // Path where state machine YAML files are stored
-    'state_machines_path' => base_path('state-machines'),
-    
-    // Enable state history tracking
-    'enable_history' => true,
-    
-    // Cache state machine definitions
-    'cache_enabled' => true,
-    'cache_ttl' => 3600, // 1 hour
-    
-    // Default directories for guards and actions
-    'guards_namespace' => 'App\\Guards',
-    'actions_namespace' => 'App\\Actions',
-    
-    // Events configuration
-    'enable_events' => true,
-];
-```
-
-## 🎯 Next Steps
-
-Congratulations! You've successfully installed and configured Laravel Statecraft. Here's what to explore next:
-
-### Learn the Basics
-- [📋 YAML Configuration](YAML-Configuration) - Learn the complete YAML syntax
-- [🎓 Basic Usage Guide](Basic-Usage-Guide) - Dive deeper into state machine usage
-- [💡 Examples Collection](Examples-Collection) - Explore real-world examples
-
-### Add Business Logic
-- [🛡️ Guards & Actions](Guards-&-Actions) - Add validation and processing logic
-- [🎯 Events System](Events-System) - Implement event-driven workflows
-- [📊 State History](State-History) - Track state changes
-
-### Advanced Features
-- [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration options
-- [🧪 Testing Guide](Testing-Guide) - Test your state machines
-- [🛠️ Console Commands](Console-Commands) - Master the CLI tools
-
-## 🔧 Troubleshooting
+## 🔍 Troubleshooting
 
 ### Common Issues
 
 **State machine file not found**
-- Ensure the YAML file exists in the `state-machines/` directory
-- Check the file name matches the class name exactly
+- Ensure your YAML file exists in `resources/state-machines/`
+- Check the filename matches your `$stateMachine` property
 
-**Model trait not working**
-- Verify the `HasStateMachine` trait is imported
-- Ensure the `$stateMachine` property is set correctly
+**Model not found error**
+- Verify the model class exists and the namespace is correct in your YAML
 
-**Migrations not running**
-- Run `php artisan migrate` after publishing migrations
-- Check database connection configuration
+**Permission errors**
+- Ensure Laravel can write to the storage and cache directories
 
-### Getting Help
+**Cache issues**
+- Clear the application cache: `php artisan cache:clear`
+- Disable cache temporarily in config for debugging
 
-- Check the [💡 Examples Collection](Examples-Collection) for working examples
-- Review the [🛡️ Guards & Actions](Guards-&-Actions) guide for business logic
-- Explore the [📋 YAML Configuration](YAML-Configuration) for syntax reference
+### Debug Mode
 
-Ready to build powerful workflows? Start with our [💡 Examples Collection](Examples-Collection)!
+Enable debug mode for additional logging:
+
+```php
+// In config/statecraft.php
+'debug' => env('STATECRAFT_DEBUG', false),
+```
+
+Set in your `.env` file:
+```env
+STATECRAFT_DEBUG=true
+```
+
+## 🚀 What's Next?
+
+Now that Laravel Statecraft is installed and configured:
+
+1. **[Learn the Basics](Basic-Usage-Guide)** - Understand core concepts
+2. **[YAML Configuration](YAML-Configuration)** - Master the YAML syntax
+3. **[Explore Examples](Examples-Collection)** - See real-world implementations
+
+---
+
+**Having issues?** Check our [troubleshooting guide](https://github.com/Grazulex/laravel-statecraft/issues) or create an issue on GitHub.

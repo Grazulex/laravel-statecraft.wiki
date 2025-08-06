@@ -1,418 +1,168 @@
 # 📦 Order Workflow Example
 
-A comprehensive e-commerce order processing workflow demonstrating advanced Laravel Statecraft features.
+This comprehensive example demonstrates a complete e-commerce order processing workflow using Laravel Statecraft. It covers the entire order lifecycle from creation to delivery, including payment processing, inventory management, shipping, and customer notifications.
 
-## 📖 Overview
+## 🎯 Overview
 
-This example showcases a complete order processing system with:
+The Order Workflow manages the complete lifecycle of an e-commerce order:
 
-- **Multi-state order lifecycle** - From creation to delivery
-- **Payment processing** - Secure payment validation and processing
-- **Inventory management** - Stock validation and reservation
-- **Shipping integration** - Carrier integration and tracking
-- **Customer notifications** - Email notifications at each stage
-- **Admin controls** - Management overrides and cancellations
+1. **Order Creation** - Customer creates an order (draft → pending)
+2. **Payment Processing** - Payment validation and processing (pending → paid)
+3. **Order Fulfillment** - Inventory reservation and processing (paid → processing)
+4. **Shipping** - Package preparation and shipment (processing → shipped)
+5. **Delivery** - Final delivery confirmation (shipped → delivered)
+6. **Cancellation** - Handle order cancellations at any stage
 
-## 🎯 Workflow States
-
-### State Diagram
-
-```
-pending → paid → processing → shipped → delivered
-   ↓        ↓         ↓
-cancelled ← cancelled ← cancelled
-```
-
-### State Definitions
-
-- **pending** - Order created, awaiting payment
-- **paid** - Payment confirmed, ready for processing
-- **processing** - Items being prepared for shipment
-- **shipped** - Order dispatched to customer
-- **delivered** - Order received by customer
-- **cancelled** - Order cancelled (from any state)
-
-## ⚙️ YAML Configuration
-
-### Complete State Machine Definition
+## 📋 YAML Configuration
 
 ```yaml
+# resources/state-machines/OrderStateMachine.yaml
 name: OrderStateMachine
 model: App\Models\Order
 initial_state: pending
+field: status
 description: "Complete e-commerce order processing workflow"
-
-config:
-  enable_history: true
-  enable_events: true
 
 states:
   - name: pending
-    description: "Order created, awaiting payment"
+    description: Order is awaiting payment
     metadata:
-      color: "#FFA500"
-      icon: "clock"
+      color: yellow
+      icon: clock
+      editable: true
       
   - name: paid
-    description: "Payment confirmed, ready for processing"
+    description: Payment has been processed successfully
     metadata:
-      color: "#00FF00"
-      icon: "credit-card"
+      color: green
+      icon: check-circle
       
   - name: processing
-    description: "Order items being prepared for shipment"
+    description: Order is being prepared for shipment
     metadata:
-      color: "#0066CC"
-      icon: "package"
+      color: blue
+      icon: package
+      estimated_duration: 24
       
   - name: shipped
-    description: "Order dispatched to customer"
+    description: Order has been shipped to customer
     metadata:
-      color: "#9900CC"
-      icon: "truck"
+      color: purple
+      icon: truck
       
   - name: delivered
-    description: "Order received by customer"
+    description: Order has been successfully delivered
     metadata:
-      color: "#006600"
-      icon: "check-circle"
+      color: green
+      icon: check
+      final: true
       
   - name: cancelled
-    description: "Order cancelled"
+    description: Order was cancelled
     metadata:
-      color: "#CC0000"
-      icon: "x-circle"
+      color: red
+      icon: x-circle
+      final: true
+      
+  - name: refunded
+    description: Order payment has been refunded
+    metadata:
+      color: orange
+      icon: rotate-ccw
+      final: true
 
 transitions:
   - name: pay
-    description: "Process customer payment"
     from: pending
     to: paid
-    guard: PaymentGuard
-    action: ProcessPaymentAction
+    guard:
+      and:
+        - HasValidPayment
+        - HasValidItems
+        - not: IsBlacklisted
+    action:
+      - ProcessPayment
+      - SendConfirmationEmail
+      - ReserveInventory
     metadata:
-      requires_payment_method: true
+      requires_payment: true
+      description: "Process customer payment"
       
   - name: process
-    description: "Start order processing"
     from: paid
     to: processing
-    guards: [InventoryGuard, AddressGuard]
-    actions: [ReserveInventoryAction, NotifyWarehouseAction]
-    
+    guard:
+      and:
+        - HasInventory
+        - IsWithinBusinessHours
+    action:
+      - AllocateInventory
+      - NotifyWarehouse
+      - UpdateEstimatedDelivery
+    metadata:
+      department: warehouse
+      
   - name: ship
-    description: "Ship order to customer"
     from: processing
     to: shipped
-    guards: [InventoryGuard, ShippingGuard]
-    actions: [CreateShipmentAction, SendTrackingEmailAction]
+    guard:
+      and:
+        - IsPackaged
+        - HasShippingLabel
+        - HasValidAddress
+    action:
+      - CreateShipment
+      - GenerateTrackingNumber
+      - SendShippingNotification
     metadata:
-      requires_tracking_number: true
+      requires_tracking: true
       
   - name: deliver
-    description: "Mark order as delivered"
     from: shipped
     to: delivered
-    action: MarkAsDeliveredAction
-    
+    action:
+      - MarkAsDelivered
+      - SendDeliveryConfirmation
+      - RequestFeedback
+      - UpdateCustomerMetrics
+    metadata:
+      triggers_review_request: true
+      
   - name: cancel
-    description: "Cancel the order"
     from: [pending, paid, processing]
     to: cancelled
-    guard: CanCancelGuard
-    actions: [CancelOrderAction, ProcessRefundAction, NotifyCustomerAction]
+    guard:
+      or:
+        - IsCustomer
+        - IsManager
+        - IsWithinCancellationPeriod
+    action:
+      - CancelOrder
+      - ReleaseInventory
+      - ProcessRefund
+      - SendCancellationEmail
     metadata:
-      requires_reason: true
-```
-
-### Advanced Guard Expressions
-
-For complex business logic:
-
-```yaml
-transitions:
-  - name: expedite
-    description: "Fast-track order processing"
-    from: paid
-    to: processing
+      refund_eligible: true
+      
+  - name: refund
+    from: [delivered, cancelled]
+    to: refunded
     guard:
       and:
-        - InventoryGuard
+        - IsWithinRefundPeriod
+        - IsRefundEligible
         - or:
-          - IsVIPCustomerGuard
-          - HasExpressShippingGuard
-          - IsUrgentOrderGuard
-        - not: IsInternationalOrderGuard
-    actions: [ExpediteProcessingAction, NotifyWarehouseAction]
-    
-  - name: auto_approve_payment
-    description: "Automatically approve payment for trusted customers"
-    from: pending
-    to: paid
-    guard:
-      and:
-        - PaymentGuard
-        - IsVerifiedCustomerGuard
-        - not:
-          - or:
-            - IsHighRiskTransactionGuard
-            - IsBlacklistedGuard
-    action: ProcessPaymentAction
+            - IsCustomer
+            - IsManager
+    action:
+      - ProcessRefund
+      - SendRefundConfirmation
+      - UpdateInventory
+    metadata:
+      requires_approval: true
 ```
 
-## 🛡️ Guards Implementation
-
-### Payment Validation Guard
-
-```php
-<?php
-
-namespace App\Guards;
-
-use Grazulex\LaravelStatecraft\Contracts\Guard;
-use Illuminate\Database\Eloquent\Model;
-use App\Services\PaymentService;
-
-class PaymentGuard implements Guard
-{
-    public function __construct(
-        private PaymentService $paymentService
-    ) {}
-
-    public function passes(Model $model, array $context = []): bool
-    {
-        // Validate order total
-        if ($model->total <= 0) {
-            return false;
-        }
-        
-        // Check customer payment method
-        if (!$model->customer->hasValidPaymentMethod()) {
-            return false;
-        }
-        
-        // Validate payment service availability
-        if (!$this->paymentService->isAvailable()) {
-            return false;
-        }
-        
-        // Check for fraud indicators
-        if ($this->paymentService->isSuspiciousTransaction($model)) {
-            return false;
-        }
-        
-        return true;
-    }
-}
-```
-
-### Inventory Validation Guard
-
-```php
-<?php
-
-namespace App\Guards;
-
-use Grazulex\LaravelStatecraft\Contracts\Guard;
-use Illuminate\Database\Eloquent\Model;
-use App\Services\InventoryService;
-
-class InventoryGuard implements Guard
-{
-    public function __construct(
-        private InventoryService $inventoryService
-    ) {}
-
-    public function passes(Model $model, array $context = []): bool
-    {
-        foreach ($model->items as $item) {
-            $available = $this->inventoryService->getAvailableStock(
-                $item['product_id']
-            );
-            
-            if ($available < $item['quantity']) {
-                return false;
-            }
-        }
-        
-        return true;
-    }
-}
-```
-
-### VIP Customer Guard
-
-```php
-<?php
-
-namespace App\Guards;
-
-use Grazulex\LaravelStatecraft\Contracts\Guard;
-use Illuminate\Database\Eloquent\Model;
-
-class IsVIPCustomerGuard implements Guard
-{
-    public function passes(Model $model, array $context = []): bool
-    {
-        $customer = $model->customer;
-        
-        return $customer && (
-            $customer->is_vip ||
-            $customer->lifetime_value > 10000 ||
-            $customer->orders()->count() > 50
-        );
-    }
-}
-```
-
-## ⚡ Actions Implementation
-
-### Payment Processing Action
-
-```php
-<?php
-
-namespace App\Actions;
-
-use Grazulex\LaravelStatecraft\Contracts\Action;
-use Illuminate\Database\Eloquent\Model;
-use App\Services\PaymentService;
-use App\Services\NotificationService;
-
-class ProcessPaymentAction implements Action
-{
-    public function __construct(
-        private PaymentService $paymentService,
-        private NotificationService $notificationService
-    ) {}
-
-    public function execute(Model $model, array $context = []): void
-    {
-        // Process the payment
-        $paymentResult = $this->paymentService->processPayment(
-            $model->customer->default_payment_method,
-            $model->total,
-            [
-                'order_id' => $model->id,
-                'description' => "Order #{$model->id}",
-                'metadata' => $context
-            ]
-        );
-        
-        // Update order with payment information
-        $model->update([
-            'payment_id' => $paymentResult['payment_id'],
-            'payment_method' => $paymentResult['payment_method'],
-            'payment_processed_at' => now(),
-            'payment_fee' => $paymentResult['fee'] ?? 0,
-        ]);
-        
-        // Send confirmation email
-        $this->notificationService->sendPaymentConfirmation($model);
-        
-        // Log the payment
-        logger()->info('Payment processed successfully', [
-            'order_id' => $model->id,
-            'payment_id' => $paymentResult['payment_id'],
-            'amount' => $model->total
-        ]);
-    }
-}
-```
-
-### Inventory Reservation Action
-
-```php
-<?php
-
-namespace App\Actions;
-
-use Grazulex\LaravelStatecraft\Contracts\Action;
-use Illuminate\Database\Eloquent\Model;
-use App\Services\InventoryService;
-
-class ReserveInventoryAction implements Action
-{
-    public function __construct(
-        private InventoryService $inventoryService
-    ) {}
-
-    public function execute(Model $model, array $context = []): void
-    {
-        $reservations = [];
-        
-        foreach ($model->items as $item) {
-            $reservation = $this->inventoryService->reserve(
-                $item['product_id'],
-                $item['quantity'],
-                [
-                    'order_id' => $model->id,
-                    'expires_at' => now()->addHours(24)
-                ]
-            );
-            
-            $reservations[] = $reservation;
-        }
-        
-        // Store reservation information
-        $model->update([
-            'inventory_reservations' => $reservations,
-            'inventory_reserved_at' => now()
-        ]);
-    }
-}
-```
-
-### Shipping Creation Action
-
-```php
-<?php
-
-namespace App\Actions;
-
-use Grazulex\LaravelStatecraft\Contracts\Action;
-use Illuminate\Database\Eloquent\Model;
-use App\Services\ShippingService;
-use App\Services\NotificationService;
-
-class CreateShipmentAction implements Action
-{
-    public function __construct(
-        private ShippingService $shippingService,
-        private NotificationService $notificationService
-    ) {}
-
-    public function execute(Model $model, array $context = []): void
-    {
-        // Create shipment with carrier
-        $shipment = $this->shippingService->createShipment([
-            'order_id' => $model->id,
-            'recipient' => $model->shipping_address,
-            'items' => $model->items,
-            'service_type' => $context['service_type'] ?? 'standard',
-            'insurance' => $model->total > 500
-        ]);
-        
-        // Update order with shipping information
-        $model->update([
-            'tracking_number' => $shipment['tracking_number'],
-            'carrier' => $shipment['carrier'],
-            'service_type' => $shipment['service_type'],
-            'estimated_delivery' => $shipment['estimated_delivery'],
-            'shipped_at' => now()
-        ]);
-        
-        // Send tracking email to customer
-        $this->notificationService->sendShippingNotification($model, [
-            'tracking_number' => $shipment['tracking_number'],
-            'carrier' => $shipment['carrier'],
-            'estimated_delivery' => $shipment['estimated_delivery']
-        ]);
-    }
-}
-```
-
-## 📊 Model Implementation
+## 🏗️ Model Setup
 
 ### Order Model
 
@@ -423,72 +173,87 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Grazulex\LaravelStatecraft\HasStateMachine;
-use Grazulex\LaravelStatecraft\HasStateHistory;
+use Grazulex\LaravelStatecraft\Traits\HasStateMachine;
 
 class Order extends Model
 {
-    use HasFactory, HasStateMachine, HasStateHistory;
-    
+    use HasFactory, HasStateMachine;
+
     protected $stateMachine = 'OrderStateMachine';
-    
+
     protected $fillable = [
         'customer_id',
-        'total',
-        'items',
-        'billing_address',
-        'shipping_address',
-        'status',
-        'payment_id',
+        'amount',
+        'currency',
         'payment_method',
+        'payment_token',
+        'shipping_address',
+        'billing_address',
+        'notes',
+        'status',
+        'paid_at',
+        'shipped_at',
+        'delivered_at',
         'tracking_number',
-        'carrier',
-        'notes'
     ];
-    
+
     protected $casts = [
-        'items' => 'array',
-        'billing_address' => 'array',
+        'amount' => 'decimal:2',
         'shipping_address' => 'array',
-        'inventory_reservations' => 'array',
-        'total' => 'decimal:2',
-        'payment_fee' => 'decimal:2',
-        'payment_processed_at' => 'datetime',
-        'inventory_reserved_at' => 'datetime',
+        'billing_address' => 'array',
+        'paid_at' => 'datetime',
         'shipped_at' => 'datetime',
-        'delivered_at' => 'datetime'
+        'delivered_at' => 'datetime',
     ];
-    
+
     // Relationships
     public function customer()
     {
-        return $this->belongsTo(User::class, 'customer_id');
+        return $this->belongsTo(Customer::class);
     }
-    
-    public function orderItems()
+
+    public function items()
     {
         return $this->hasMany(OrderItem::class);
     }
-    
-    // Helper methods
-    public function getTotalItemsCount(): int
+
+    public function payments()
     {
-        return collect($this->items)->sum('quantity');
+        return $this->hasMany(Payment::class);
     }
-    
-    public function getFormattedTotal(): string
+
+    public function shipments()
     {
-        return '$' . number_format($this->total, 2);
+        return $this->hasMany(Shipment::class);
     }
-    
-    public function isExpressShipping(): bool
+
+    // Helper methods for guards
+    public function hasValidItems(): bool
     {
-        return in_array($this->service_type, ['express', 'overnight']);
+        return $this->items()->count() > 0 && 
+               $this->items()->sum('quantity') > 0;
     }
-    
-    public function isInternational(): bool
+
+    public function hasInventory(): bool
     {
-        return $this->shipping_address['country'] !== 'US';
+        foreach ($this->items as $item) {
+            if ($item->product->available_stock < $item->quantity) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public function isPackaged(): bool
+    {
+        return !is_null($this->tracking_number);
+    }
+
+    public function hasValidAddress(): bool
+    {
+        return !empty($this->shipping_address['street']) &&
+               !empty($this->shipping_address['city']) &&
+               !empty($this->shipping_address['postal_code']);
     }
 }
 ```
@@ -508,36 +273,23 @@ return new class extends Migration
     {
         Schema::create('orders', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('customer_id')->constrained('users');
-            $table->decimal('total', 10, 2);
-            $table->json('items');
-            $table->json('billing_address');
-            $table->json('shipping_address');
-            $table->string('status')->default('pending');
-            
-            // Payment information
-            $table->string('payment_id')->nullable();
+            $table->foreignId('customer_id')->constrained();
+            $table->decimal('amount', 10, 2);
+            $table->string('currency', 3)->default('USD');
             $table->string('payment_method')->nullable();
-            $table->decimal('payment_fee', 8, 2)->default(0);
-            $table->timestamp('payment_processed_at')->nullable();
-            
-            // Inventory information
-            $table->json('inventory_reservations')->nullable();
-            $table->timestamp('inventory_reserved_at')->nullable();
-            
-            // Shipping information
+            $table->string('payment_token')->nullable();
+            $table->json('shipping_address');
+            $table->json('billing_address');
+            $table->text('notes')->nullable();
+            $table->string('status')->default('pending');
             $table->string('tracking_number')->nullable();
-            $table->string('carrier')->nullable();
-            $table->string('service_type')->default('standard');
-            $table->timestamp('estimated_delivery')->nullable();
+            $table->timestamp('paid_at')->nullable();
             $table->timestamp('shipped_at')->nullable();
             $table->timestamp('delivered_at')->nullable();
-            
-            $table->text('notes')->nullable();
             $table->timestamps();
-            
-            $table->index(['customer_id', 'status']);
-            $table->index('created_at');
+
+            $table->index(['status', 'created_at']);
+            $table->index('customer_id');
         });
     }
 
@@ -548,9 +300,335 @@ return new class extends Migration
 };
 ```
 
-## 🎯 Event Integration
+## 🛡️ Guards Implementation
 
-### Event Listener
+### HasValidPayment Guard
+
+```php
+<?php
+
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\GuardWithContext;
+use Illuminate\Database\Eloquent\Model;
+use App\Services\PaymentGateway;
+
+class HasValidPayment implements GuardWithContext
+{
+    public function __construct(
+        private PaymentGateway $paymentGateway
+    ) {}
+
+    public function check(Model $model, string $from, string $to, array $context = []): bool
+    {
+        // Check if amount is valid
+        if ($model->amount <= 0) {
+            return false;
+        }
+
+        // Validate payment method
+        $paymentMethod = $context['payment_method'] ?? $model->payment_method;
+        $allowedMethods = ['credit_card', 'paypal', 'bank_transfer', 'apple_pay'];
+        
+        if (!in_array($paymentMethod, $allowedMethods)) {
+            return false;
+        }
+
+        // For credit card payments, validate with gateway
+        if ($paymentMethod === 'credit_card') {
+            $token = $context['payment_token'] ?? $model->payment_token;
+            return $this->paymentGateway->validateToken($token);
+        }
+
+        return true;
+    }
+}
+```
+
+### IsBlacklisted Guard
+
+```php
+<?php
+
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\Guard;
+use Illuminate\Database\Eloquent\Model;
+
+class IsBlacklisted implements Guard
+{
+    public function check(Model $model, string $from, string $to): bool
+    {
+        // Check if customer is blacklisted
+        return $model->customer->is_blacklisted || 
+               $model->customer->blacklisted_at !== null;
+    }
+}
+```
+
+### IsWithinBusinessHours Guard
+
+```php
+<?php
+
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\Guard;
+use Illuminate\Database\Eloquent\Model;
+use Carbon\Carbon;
+
+class IsWithinBusinessHours implements Guard
+{
+    public function check(Model $model, string $from, string $to): bool
+    {
+        $now = Carbon::now();
+        
+        // Business hours: Monday-Friday, 9 AM - 5 PM
+        return $now->isWeekday() && 
+               $now->hour >= 9 && 
+               $now->hour < 17;
+    }
+}
+```
+
+### IsWithinCancellationPeriod Guard
+
+```php
+<?php
+
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\Guard;
+use Illuminate\Database\Eloquent\Model;
+
+class IsWithinCancellationPeriod implements Guard
+{
+    public function check(Model $model, string $from, string $to): bool
+    {
+        // Allow cancellation within 24 hours of order creation
+        return $model->created_at->diffInHours(now()) <= 24;
+    }
+}
+```
+
+## ⚙️ Actions Implementation
+
+### ProcessPayment Action
+
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\ActionWithContext;
+use Illuminate\Database\Eloquent\Model;
+use App\Services\PaymentGateway;
+use Illuminate\Support\Facades\Log;
+
+class ProcessPayment implements ActionWithContext
+{
+    public function __construct(
+        private PaymentGateway $paymentGateway
+    ) {}
+
+    public function execute(Model $model, string $from, string $to, array $context = []): void
+    {
+        $paymentMethod = $context['payment_method'] ?? $model->payment_method;
+        $paymentToken = $context['payment_token'] ?? $model->payment_token;
+
+        try {
+            $result = $this->paymentGateway->processPayment([
+                'amount' => $model->amount,
+                'currency' => $model->currency,
+                'payment_method' => $paymentMethod,
+                'payment_token' => $paymentToken,
+                'order_id' => $model->id,
+                'customer_id' => $model->customer_id,
+            ]);
+
+            // Update order with payment details
+            $model->update([
+                'payment_method' => $paymentMethod,
+                'payment_token' => $paymentToken,
+                'paid_at' => now(),
+            ]);
+
+            // Create payment record
+            $model->payments()->create([
+                'amount' => $model->amount,
+                'currency' => $model->currency,
+                'payment_method' => $paymentMethod,
+                'gateway_transaction_id' => $result['transaction_id'],
+                'status' => 'completed',
+                'processed_at' => now(),
+            ]);
+
+            Log::info("Payment processed successfully for order {$model->id}");
+
+        } catch (\Exception $e) {
+            Log::error("Payment failed for order {$model->id}: " . $e->getMessage());
+            throw $e;
+        }
+    }
+}
+```
+
+### ReserveInventory Action
+
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+
+class ReserveInventory implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        DB::transaction(function () use ($model) {
+            foreach ($model->items as $item) {
+                $product = $item->product;
+                
+                // Check availability one more time
+                if ($product->available_stock < $item->quantity) {
+                    throw new \Exception("Insufficient stock for product {$product->name}");
+                }
+
+                // Reserve inventory
+                $product->decrement('available_stock', $item->quantity);
+                $product->increment('reserved_stock', $item->quantity);
+
+                // Create inventory reservation record
+                $product->inventoryReservations()->create([
+                    'order_id' => $model->id,
+                    'quantity' => $item->quantity,
+                    'reserved_at' => now(),
+                ]);
+            }
+
+            $model->update(['inventory_reserved_at' => now()]);
+        });
+    }
+}
+```
+
+### SendConfirmationEmail Action
+
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Mail;
+use App\Mail\OrderConfirmationMail;
+
+class SendConfirmationEmail implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        Mail::to($model->customer->email)->send(
+            new OrderConfirmationMail($model)
+        );
+
+        $model->update([
+            'confirmation_email_sent_at' => now()
+        ]);
+    }
+}
+```
+
+### CreateShipment Action
+
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+use App\Services\ShippingService;
+
+class CreateShipment implements Action
+{
+    public function __construct(
+        private ShippingService $shippingService
+    ) {}
+
+    public function execute(Model $model, string $from, string $to): void
+    {
+        $shipment = $this->shippingService->createShipment([
+            'order_id' => $model->id,
+            'recipient' => [
+                'name' => $model->customer->name,
+                'email' => $model->customer->email,
+                'address' => $model->shipping_address,
+            ],
+            'items' => $model->items->map(fn($item) => [
+                'name' => $item->product->name,
+                'quantity' => $item->quantity,
+                'weight' => $item->product->weight,
+            ])->toArray(),
+        ]);
+
+        $model->update([
+            'tracking_number' => $shipment['tracking_number'],
+            'shipped_at' => now(),
+        ]);
+
+        // Create shipment record
+        $model->shipments()->create([
+            'carrier' => $shipment['carrier'],
+            'tracking_number' => $shipment['tracking_number'],
+            'estimated_delivery' => $shipment['estimated_delivery'],
+            'shipped_at' => now(),
+        ]);
+    }
+}
+```
+
+## 📧 Email Templates
+
+### Order Confirmation Mail
+
+```php
+<?php
+
+namespace App\Mail;
+
+use App\Models\Order;
+use Illuminate\Bus\Queueable;
+use Illuminate\Mail\Mailable;
+use Illuminate\Queue\SerializesModels;
+
+class OrderConfirmationMail extends Mailable
+{
+    use Queueable, SerializesModels;
+
+    public function __construct(
+        public Order $order
+    ) {}
+
+    public function build()
+    {
+        return $this->subject("Order Confirmation - #{$this->order->id}")
+                    ->view('emails.order-confirmation')
+                    ->with([
+                        'order' => $this->order,
+                        'customer' => $this->order->customer,
+                        'items' => $this->order->items,
+                    ]);
+    }
+}
+```
+
+## 🎯 Event Listeners
+
+### Order Event Listener
 
 ```php
 <?php
@@ -559,14 +637,15 @@ namespace App\Listeners;
 
 use Grazulex\LaravelStatecraft\Events\StateTransitioned;
 use App\Models\Order;
+use Illuminate\Support\Facades\Log;
 use App\Services\AnalyticsService;
-use App\Services\CRMService;
+use App\Services\WebhookService;
 
-class OrderStateTransitionListener
+class OrderStateChangedListener
 {
     public function __construct(
         private AnalyticsService $analytics,
-        private CRMService $crm
+        private WebhookService $webhooks
     ) {}
 
     public function handle(StateTransitioned $event): void
@@ -576,61 +655,73 @@ class OrderStateTransitionListener
         }
 
         $order = $event->model;
-        
+        $fromState = $event->fromState;
+        $toState = $event->toState;
+
+        // Log state change
+        Log::info("Order {$order->id} transitioned from {$fromState} to {$toState}");
+
         // Track analytics
-        $this->analytics->trackOrderStateChange($order, $event->from, $event->to);
-        
-        // Update CRM
-        $this->crm->updateOrderStatus($order);
-        
-        // Handle specific transitions
-        match ($event->to) {
-            'paid' => $this->handlePaymentCompleted($order),
+        $this->analytics->track('order_state_changed', [
+            'order_id' => $order->id,
+            'customer_id' => $order->customer_id,
+            'from_state' => $fromState,
+            'to_state' => $toState,
+            'amount' => $order->amount,
+            'transition_time' => now(),
+        ]);
+
+        // Handle specific state changes
+        match ($toState) {
+            'paid' => $this->handlePaymentReceived($order),
             'shipped' => $this->handleOrderShipped($order),
             'delivered' => $this->handleOrderDelivered($order),
             'cancelled' => $this->handleOrderCancelled($order),
-            default => null,
+            default => null
         };
+
+        // Send webhook notifications
+        $this->webhooks->sendOrderUpdate($order, $fromState, $toState);
     }
-    
-    private function handlePaymentCompleted(Order $order): void
+
+    private function handlePaymentReceived(Order $order): void
     {
-        // Send to fulfillment queue
-        dispatch(new ProcessOrderJob($order));
+        // Update customer metrics
+        $order->customer->increment('total_orders');
+        $order->customer->increment('total_spent', $order->amount);
         
-        // Update customer loyalty points
-        $order->customer->addLoyaltyPoints($order->total * 0.01);
+        // Notify warehouse
+        // dispatch(new NotifyWarehouseJob($order));
     }
-    
+
     private function handleOrderShipped(Order $order): void
     {
-        // Schedule delivery tracking
-        dispatch(new TrackDeliveryJob($order))->delay(now()->addHours(2));
+        // Send tracking information
+        // dispatch(new SendTrackingInfoJob($order));
     }
-    
+
     private function handleOrderDelivered(Order $order): void
     {
-        // Request product review
-        dispatch(new RequestReviewJob($order))->delay(now()->addDays(3));
+        // Request customer feedback
+        // dispatch(new RequestFeedbackJob($order));
         
-        // Complete inventory transaction
-        dispatch(new CompleteInventoryTransactionJob($order));
+        // Update delivery metrics
+        $order->customer->increment('successful_deliveries');
     }
-    
+
     private function handleOrderCancelled(Order $order): void
     {
-        // Release inventory reservations
-        dispatch(new ReleaseInventoryJob($order));
-        
-        // Process refund if needed
-        if ($order->payment_id) {
-            dispatch(new ProcessRefundJob($order));
-        }
+        // Track cancellation reasons
+        $this->analytics->track('order_cancelled', [
+            'order_id' => $order->id,
+            'reason' => $order->cancellation_reason ?? 'unknown',
+            'stage' => $order->getCurrentState(),
+        ]);
     }
 }
 ```
 
-## 🧪 Testing
+## 🧪 Comprehensive Tests
 
 ### Feature Tests
 
@@ -640,84 +731,160 @@ class OrderStateTransitionListener
 namespace Tests\Feature;
 
 use App\Models\Order;
-use App\Models\User;
-use Tests\TestCase;
+use App\Models\Customer;
+use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Tests\TestCase;
 
 class OrderWorkflowTest extends TestCase
 {
     use RefreshDatabase;
-    
+
     public function test_complete_order_workflow()
     {
-        $customer = User::factory()->withValidPayment()->create();
+        Mail::fake();
+        
+        $customer = Customer::factory()->create();
+        $product = Product::factory()->create(['available_stock' => 10]);
+        
         $order = Order::factory()->create([
             'customer_id' => $customer->id,
-            'total' => 100.00
+            'amount' => 99.99,
         ]);
         
-        // Verify initial state
-        $this->assertEquals('pending', $order->currentState());
-        
-        // Process payment
-        $this->assertTrue($order->canTransition('pay'));
-        $order->transition('pay');
-        $this->assertEquals('paid', $order->currentState());
-        $this->assertNotNull($order->payment_id);
-        
-        // Start processing
-        $order->transition('process');
-        $this->assertEquals('processing', $order->currentState());
-        $this->assertNotNull($order->inventory_reserved_at);
-        
-        // Ship order
-        $order->transition('ship', [
-            'service_type' => 'express'
+        $order->items()->create([
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'price' => 49.99,
         ]);
-        $this->assertEquals('shipped', $order->currentState());
-        $this->assertNotNull($order->tracking_number);
+
+        // Test payment transition
+        $this->assertTrue($order->canTransitionTo('pay'));
+        $order->transitionTo('pay', [
+            'payment_method' => 'credit_card',
+            'payment_token' => 'token_123',
+        ]);
         
-        // Deliver order
-        $order->transition('deliver');
-        $this->assertEquals('delivered', $order->currentState());
+        $this->assertEquals('paid', $order->getCurrentState());
+        $this->assertNotNull($order->paid_at);
+        Mail::assertSent(\App\Mail\OrderConfirmationMail::class);
+
+        // Test processing transition
+        $order->transitionTo('process');
+        $this->assertEquals('processing', $order->getCurrentState());
+        
+        // Verify inventory was reserved
+        $this->assertEquals(8, $product->fresh()->available_stock);
+        $this->assertEquals(2, $product->fresh()->reserved_stock);
+
+        // Test shipping transition
+        $order->update(['tracking_number' => 'TRACK123']);
+        $order->transitionTo('ship');
+        $this->assertEquals('shipped', $order->getCurrentState());
+        $this->assertNotNull($order->shipped_at);
+
+        // Test delivery transition
+        $order->transitionTo('deliver');
+        $this->assertEquals('delivered', $order->getCurrentState());
         $this->assertNotNull($order->delivered_at);
+
+        // Verify complete history
+        $history = $order->getStateHistory();
+        $this->assertCount(4, $history);
     }
-    
-    public function test_order_cancellation_scenarios()
+
+    public function test_order_cancellation_flow()
     {
-        $order = Order::factory()->create();
+        $order = Order::factory()->create(['amount' => 50.00]);
         
         // Can cancel from pending
-        $this->assertTrue($order->canTransition('cancel'));
-        
-        $order->transition('pay');
-        // Can cancel after payment (refund)
-        $this->assertTrue($order->canTransition('cancel'));
-        
-        $order->transition('process');
-        // Can cancel during processing
-        $this->assertTrue($order->canTransition('cancel'));
-        
-        $order->transition('ship');
-        // Cannot cancel once shipped
-        $this->assertFalse($order->canTransition('cancel'));
+        $this->assertTrue($order->canTransitionTo('cancel'));
+        $order->transitionTo('cancel');
+        $this->assertEquals('cancelled', $order->getCurrentState());
     }
-    
-    public function test_guard_validations()
+
+    public function test_payment_with_insufficient_funds()
     {
-        $order = Order::factory()->create(['total' => 0]);
+        $order = Order::factory()->create(['amount' => 0]);
         
-        // Cannot pay with zero total
-        $this->assertFalse($order->canTransition('pay'));
+        $this->assertFalse($order->canTransitionTo('pay'));
         
-        $order->update(['total' => 100]);
-        // Can pay with valid total
-        $this->assertTrue($order->canTransition('pay'));
+        $this->expectException(\Grazulex\LaravelStatecraft\Exceptions\TransitionNotAllowedException::class);
+        $order->transitionTo('pay');
+    }
+
+    public function test_cannot_ship_without_inventory()
+    {
+        $product = Product::factory()->create(['available_stock' => 0]);
+        $order = Order::factory()->paid()->create();
+        
+        $order->items()->create([
+            'product_id' => $product->id,
+            'quantity' => 1,
+        ]);
+
+        $this->assertFalse($order->canTransitionTo('process'));
     }
 }
 ```
 
-## 📈 Usage Examples
+### Unit Tests for Guards
+
+```php
+<?php
+
+namespace Tests\Unit\Guards;
+
+use App\StateMachine\Guards\HasValidPayment;
+use App\Models\Order;
+use App\Services\PaymentGateway;
+use Tests\TestCase;
+
+class HasValidPaymentTest extends TestCase
+{
+    public function test_valid_payment_passes()
+    {
+        $gateway = $this->mock(PaymentGateway::class);
+        $gateway->shouldReceive('validateToken')->andReturn(true);
+        
+        $order = Order::factory()->make([
+            'amount' => 100.00,
+            'payment_method' => 'credit_card',
+            'payment_token' => 'valid_token',
+        ]);
+        
+        $guard = new HasValidPayment($gateway);
+        
+        $this->assertTrue($guard->check($order, 'pending', 'paid'));
+    }
+
+    public function test_zero_amount_fails()
+    {
+        $gateway = $this->mock(PaymentGateway::class);
+        $order = Order::factory()->make(['amount' => 0]);
+        
+        $guard = new HasValidPayment($gateway);
+        
+        $this->assertFalse($guard->check($order, 'pending', 'paid'));
+    }
+
+    public function test_invalid_payment_method_fails()
+    {
+        $gateway = $this->mock(PaymentGateway::class);
+        $order = Order::factory()->make([
+            'amount' => 100.00,
+            'payment_method' => 'cryptocurrency',
+        ]);
+        
+        $guard = new HasValidPayment($gateway);
+        
+        $this->assertFalse($guard->check($order, 'pending', 'paid'));
+    }
+}
+```
+
+## 📊 Usage Examples
 
 ### Controller Integration
 
@@ -728,75 +895,94 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use Illuminate\Http\Request;
-use Illuminate\Http\JsonResponse;
+use Grazulex\LaravelStatecraft\Exceptions\TransitionNotAllowedException;
 
 class OrderController extends Controller
 {
-    public function processPayment(Request $request, Order $order): JsonResponse
+    public function pay(Request $request, Order $order)
     {
-        if (!$order->canTransition('pay')) {
-            return response()->json([
-                'error' => 'Order cannot be paid in current state',
-                'current_state' => $order->currentState()
-            ], 422);
-        }
+        $request->validate([
+            'payment_method' => 'required|in:credit_card,paypal,bank_transfer',
+            'payment_token' => 'required|string',
+        ]);
 
         try {
-            $order->transition('pay', [
+            $order->transitionTo('pay', [
                 'payment_method' => $request->payment_method,
-                'billing_address' => $request->billing_address
+                'payment_token' => $request->payment_token,
             ]);
 
             return response()->json([
                 'message' => 'Payment processed successfully',
                 'order' => $order->fresh(),
-                'available_transitions' => $order->availableTransitions()
             ]);
-        } catch (\Exception $e) {
+
+        } catch (TransitionNotAllowedException $e) {
             return response()->json([
-                'error' => 'Payment processing failed: ' . $e->getMessage()
-            ], 500);
+                'error' => 'Payment failed: ' . $e->getMessage(),
+            ], 400);
         }
     }
-    
-    public function getOrderStatus(Order $order): JsonResponse
+
+    public function cancel(Order $order)
+    {
+        if (!$order->canTransitionTo('cancel')) {
+            return response()->json([
+                'error' => 'Order cannot be cancelled at this stage',
+            ], 400);
+        }
+
+        $order->transitionTo('cancel');
+
+        return response()->json([
+            'message' => 'Order cancelled successfully',
+            'order' => $order->fresh(),
+        ]);
+    }
+
+    public function status(Order $order)
     {
         return response()->json([
-            'order_id' => $order->id,
-            'current_state' => $order->currentState(),
-            'available_transitions' => $order->availableTransitions(),
-            'history' => $order->stateHistory()->latest()->take(10)->get(),
-            'tracking_info' => [
-                'tracking_number' => $order->tracking_number,
-                'carrier' => $order->carrier,
-                'estimated_delivery' => $order->estimated_delivery
-            ]
+            'current_state' => $order->getCurrentState(),
+            'available_transitions' => $order->getAvailableTransitions(),
+            'history' => $order->getStateHistory(),
         ]);
     }
 }
 ```
 
-## 🚀 Next Steps
+### Command Line Usage
 
-This comprehensive example demonstrates:
+```bash
+# Process pending orders
+php artisan statecraft:transition:batch Order \
+  --where="status='pending' AND created_at < NOW() - INTERVAL 24 HOUR" \
+  --transition=cancel
 
-- **Complex state workflows** with multiple paths
-- **Business logic implementation** with guards and actions
-- **Event-driven integration** with external services
-- **Complete testing strategy** for state machines
-- **Real-world patterns** for e-commerce applications
+# Check order status
+php artisan statecraft:debug Order 123
 
-### Explore More Examples
+# Generate order workflow diagram
+php artisan statecraft:diagram OrderStateMachine --output=order-workflow.md
+```
 
-- [📝 Article Publishing Example](Article-Publishing-Example) - Content management workflow
-- [👤 User Subscription Example](User-Subscription-Example) - Subscription management
-- [⚡ Event Usage Example](Event-Usage-Example) - Event-driven patterns
+## 🚀 Key Takeaways
 
-### Advanced Topics
+This Order Workflow example demonstrates:
 
-- [🎯 Events System](Events-System) - Event-driven architecture
-- [📊 State History](State-History) - Audit and tracking
-- [🧪 Testing Guide](Testing-Guide) - Testing strategies
-- [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration
+1. **Complex Business Logic** - Multi-step approval processes with conditional logic
+2. **External Integrations** - Payment gateways, shipping services, email notifications
+3. **Error Handling** - Graceful failure management and recovery
+4. **Event-Driven Architecture** - Loosely coupled components responding to state changes
+5. **Comprehensive Testing** - Unit, integration, and feature tests
+6. **Real-World Patterns** - Common e-commerce workflow requirements
 
-Ready to implement your own order workflow? Start with the [📖 Installation & Setup](Installation-&-Setup) guide!
+## 🔗 Related Examples
+
+- **[User Subscription Example](User-Subscription-Example)** - Recurring billing workflows
+- **[Article Publishing Example](Article-Publishing-Example)** - Content approval processes
+- **[Event Usage Example](Event-Usage-Example)** - Advanced event handling
+
+---
+
+**Ready to implement?** Copy this configuration and adapt it to your specific business requirements. The modular design makes it easy to customize guards, actions, and states for your use case.

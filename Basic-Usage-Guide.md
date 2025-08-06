@@ -1,184 +1,283 @@
-# 🎓 Basic Usage Guide
+# 🚀 Basic Usage Guide
 
-Learn how to effectively use Laravel Statecraft state machines in your Laravel applications.
+This guide covers the fundamental concepts and basic usage patterns of Laravel Statecraft. After reading this, you'll understand how to create and use state machines in your Laravel applications.
 
-## 🔄 Understanding State Transitions
+## 🎯 Core Concepts
 
-State transitions are the core of Laravel Statecraft. They define how your models move from one state to another.
+### State Machine Components
 
-### Basic Transition Usage
+A state machine in Laravel Statecraft consists of four main components:
 
-```php
-// Create a model instance
-$order = Order::create(['total' => 100.00]);
-echo $order->currentState(); // 'pending' (initial state)
+- **States**: The different conditions your model can be in
+- **Transitions**: The allowed changes between states
+- **Guards**: Conditions that must be met before a transition
+- **Actions**: Side effects that happen during transitions
 
-// Execute a transition
-$order->transition('pay');
-echo $order->currentState(); // 'paid'
+### Model Integration
 
-// Check if a transition is possible
-if ($order->canTransition('process')) {
-    $order->transition('process');
-    echo $order->currentState(); // 'processing'
-}
-```
+Laravel Statecraft integrates seamlessly with Eloquent models using the `HasStateMachine` trait.
 
-### Transition with Context Data
+## 📋 Basic State Machine Structure
 
-You can pass additional data during transitions:
+Here's a simple state machine for an order workflow:
 
-```php
-// Transition with context
-$order->transition('ship', [
-    'tracking_number' => 'ABC123',
-    'carrier' => 'DHL',
-    'estimated_delivery' => '2024-01-15'
-]);
+```yaml
+# resources/state-machines/OrderStateMachine.yaml
+name: OrderStateMachine
+model: App\Models\Order
+initial_state: pending
 
-// Access context in guards or actions
-public function execute($model, $context = [])
-{
-    $trackingNumber = $context['tracking_number'] ?? null;
-    // Process shipment with tracking number
-}
-```
+states:
+  - name: pending
+    description: Order is awaiting payment
+  - name: paid
+    description: Order has been paid
+  - name: processing
+    description: Order is being processed
+  - name: shipped
+    description: Order has been shipped
+  - name: delivered
+    description: Order has been delivered
+  - name: cancelled
+    description: Order was cancelled
 
-## 🔍 Querying State Information
-
-### Current State
-
-```php
-// Get current state
-$currentState = $order->currentState();
-
-// Check if model is in specific state
-if ($order->isInState('processing')) {
-    // Model is in processing state
-}
-
-// Check multiple states
-if ($order->isInState(['paid', 'processing'])) {
-    // Model is in either paid or processing state
-}
-```
-
-### Available Transitions
-
-```php
-// Get all available transitions from current state
-$transitions = $order->availableTransitions();
-// Returns: ['process', 'cancel'] (example)
-
-// Check if specific transition is available
-if ($order->hasAvailableTransition('ship')) {
-    $order->transition('ship');
-}
-```
-
-### Querying Models by State
-
-```php
-// Get all orders in specific state
-$pendingOrders = Order::inState('pending')->get();
-
-// Get orders in multiple states
-$activeOrders = Order::inState(['paid', 'processing', 'shipped'])->get();
-
-// Get orders NOT in specific state
-$nonCancelledOrders = Order::notInState('cancelled')->get();
-
-// Chain with other query methods
-$recentPaidOrders = Order::inState('paid')
-    ->where('created_at', '>=', now()->subDays(7))
-    ->orderBy('created_at', 'desc')
-    ->get();
-```
-
-## 🎯 Working with Guards and Actions
-
-### Understanding Guards
-
-Guards are validation checks that run before a transition:
-
-```php
-// In your YAML configuration
 transitions:
   - name: pay
     from: pending
     to: paid
-    guard: PaymentGuard  # Validates before transition
+    guard: PaymentGuard
     action: ProcessPayment
-```
-
-### Understanding Actions
-
-Actions are code that executes during a transition:
-
-```php
-// In your YAML configuration
-transitions:
-  - name: ship
-    from: processing
-    to: shipped
-    action: CreateShipment  # Executes during transition
-```
-
-### Multiple Guards and Actions
-
-```php
-# Multiple guards (all must pass)
-transitions:
+  
   - name: process
     from: paid
     to: processing
-    guards: [InventoryGuard, PaymentVerificationGuard]
-    actions: [StartProcessing, NotifyWarehouse]
+    action: StartProcessing
+  
+  - name: ship
+    from: processing
+    to: shipped
+    guard: InventoryGuard
+    action: CreateShipment
+  
+  - name: deliver
+    from: shipped
+    to: delivered
+    action: NotifyDelivery
+  
+  - name: cancel
+    from: [pending, paid, processing]
+    to: cancelled
+    action: RefundPayment
+```
+
+## 🏗️ Setting Up Your Model
+
+### 1. Add the Trait
+
+Add the `HasStateMachine` trait to your Eloquent model:
+
+```php
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Grazulex\LaravelStatecraft\Traits\HasStateMachine;
+
+class Order extends Model
+{
+    use HasStateMachine;
+
+    protected $stateMachine = 'OrderStateMachine';
+
+    protected $fillable = [
+        'amount',
+        'customer_email',
+        'status',
+    ];
+}
+```
+
+### 2. Database Schema
+
+Ensure your model's table has a column for storing the current state:
+
+```php
+Schema::create('orders', function (Blueprint $table) {
+    $table->id();
+    $table->decimal('amount', 10, 2);
+    $table->string('customer_email');
+    $table->string('status')->default('pending'); // State column
+    $table->timestamps();
+});
+```
+
+## 🔄 Working with States
+
+### Getting Current State
+
+```php
+$order = Order::find(1);
+
+// Get current state name
+$currentState = $order->getCurrentState();
+echo $currentState; // 'pending'
+
+// Get state object with metadata
+$stateObject = $order->getStateObject();
+echo $stateObject->getDescription(); // 'Order is awaiting payment'
+```
+
+### Checking State
+
+```php
+// Check if model is in specific state
+if ($order->isInState('pending')) {
+    echo "Order is waiting for payment";
+}
+
+// Check multiple states
+if ($order->isInAnyState(['paid', 'processing'])) {
+    echo "Order is being handled";
+}
+```
+
+## ⚡ Performing Transitions
+
+### Basic Transitions
+
+```php
+$order = Order::create([
+    'amount' => 99.99,
+    'customer_email' => 'customer@example.com'
+]);
+
+// Perform transition
+$order->transitionTo('pay');
+echo $order->getCurrentState(); // 'paid'
+```
+
+### Checking Transition Availability
+
+```php
+// Check if transition is possible
+if ($order->canTransitionTo('process')) {
+    $order->transitionTo('process');
+} else {
+    echo "Cannot process this order yet";
+}
+
+// Get all available transitions
+$availableTransitions = $order->getAvailableTransitions();
+foreach ($availableTransitions as $transition) {
+    echo "Can transition to: " . $transition;
+}
+```
+
+### Transition with Context
+
+Pass additional data to guards and actions:
+
+```php
+$order->transitionTo('pay', [
+    'payment_method' => 'credit_card',
+    'amount' => 99.99,
+    'user_id' => auth()->id()
+]);
+```
+
+## 🛡️ Basic Guards
+
+Guards are conditions that must be met before a transition can occur:
+
+```php
+<?php
+
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\GuardContract;
+
+class PaymentGuard implements GuardContract
+{
+    public function handle($model, array $context = []): bool
+    {
+        // Check if payment amount is valid
+        $amount = $context['amount'] ?? $model->amount;
+        
+        return $amount > 0 && $amount <= 10000;
+    }
+}
+```
+
+## ⚙️ Basic Actions
+
+Actions are side effects that occur during transitions:
+
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\ActionContract;
+use Illuminate\Support\Facades\Mail;
+
+class ProcessPayment implements ActionContract
+{
+    public function handle($model, array $context = []): void
+    {
+        // Process the payment
+        $paymentMethod = $context['payment_method'] ?? 'default';
+        
+        // Your payment processing logic here
+        // PaymentService::process($model, $paymentMethod);
+        
+        // Send confirmation email
+        Mail::to($model->customer_email)->send(
+            new PaymentConfirmationMail($model)
+        );
+        
+        // Update model attributes
+        $model->update([
+            'payment_method' => $paymentMethod,
+            'paid_at' => now()
+        ]);
+    }
+}
 ```
 
 ## 📊 State History
 
-If history tracking is enabled, you can access the complete state change history:
+Track all state changes automatically:
 
 ```php
-// Get full state history
-$history = $order->stateHistory();
+// Get state history
+$history = $order->getStateHistory();
 
 foreach ($history as $record) {
-    echo "Changed from {$record->from_state} to {$record->to_state}";
-    echo " via transition '{$record->transition}' at {$record->created_at}";
+    echo "Changed from {$record->from_state} to {$record->to_state} at {$record->created_at}";
 }
 
-// Get history for specific transition
-$paymentHistory = $order->stateHistory()
-    ->where('transition', 'pay')
-    ->first();
-
-// Get recent state changes
-$recentChanges = $order->stateHistory()
-    ->where('created_at', '>=', now()->subDays(7))
-    ->get();
+// Get latest state change
+$lastChange = $order->getLastStateChange();
+echo "Last changed to: {$lastChange->to_state}";
 ```
 
-## 🎯 Event-Driven Workflows
+## 🎯 Events
 
-Laravel Statecraft fires events during state transitions:
-
-### Listening to State Events
+Laravel Statecraft fires events during transitions:
 
 ```php
-// In your EventServiceProvider
+// Listen for state changes in EventServiceProvider
 use Grazulex\LaravelStatecraft\Events\StateTransitioned;
 
 protected $listen = [
     StateTransitioned::class => [
-        SendOrderConfirmationEmail::class,
-        UpdateInventory::class,
+        \App\Listeners\OrderStateChangedListener::class,
     ],
 ];
 ```
 
-### Event Listener Example
+Create a listener:
 
 ```php
 <?php
@@ -187,101 +286,87 @@ namespace App\Listeners;
 
 use Grazulex\LaravelStatecraft\Events\StateTransitioned;
 
-class SendOrderConfirmationEmail
+class OrderStateChangedListener
 {
-    public function handle(StateTransitioned $event)
+    public function handle(StateTransitioned $event): void
     {
-        if ($event->transition === 'pay' && $event->model instanceof Order) {
-            // Send confirmation email
-            Mail::to($event->model->customer)
-                ->send(new OrderConfirmationMail($event->model));
-        }
+        $model = $event->model;
+        $fromState = $event->fromState;
+        $toState = $event->toState;
+        
+        // Log state change
+        logger("Order {$model->id} changed from {$fromState} to {$toState}");
+        
+        // Send notifications, update external systems, etc.
     }
 }
 ```
 
-## 🔧 Advanced Usage Patterns
+## 🔍 Common Patterns
 
 ### Conditional Transitions
 
-Use guards to create conditional business logic:
-
 ```php
-// PaymentGuard.php
-public function passes($model, $context = []): bool
-{
-    return $model->total > 0 && 
-           $model->customer->hasValidPaymentMethod();
-}
+// Multiple guards with logic operators
+transitions:
+  - name: approve
+    from: pending
+    to: approved
+    guard:
+      and:
+        - IsManager
+        - HasMinimumAmount
+        - not: IsBlacklisted
 ```
 
 ### Bulk State Operations
 
 ```php
-// Process multiple orders
-$pendingOrders = Order::inState('pending')
-    ->where('created_at', '<', now()->subHours(24))
-    ->get();
-
-foreach ($pendingOrders as $order) {
-    if ($order->canTransition('cancel')) {
-        $order->transition('cancel', [
-            'reason' => 'Payment timeout'
-        ]);
-    }
-}
+// Update multiple models
+Order::whereIn('id', [1, 2, 3])
+    ->get()
+    ->each(function ($order) {
+        if ($order->canTransitionTo('process')) {
+            $order->transitionTo('process');
+        }
+    });
 ```
 
-### State Machine in Controllers
+### Error Handling
 
 ```php
-<?php
+use Grazulex\LaravelStatecraft\Exceptions\TransitionNotAllowedException;
 
-namespace App\Http\Controllers;
-
-use App\Models\Order;
-use Illuminate\Http\Request;
-
-class OrderController extends Controller
-{
-    public function pay(Request $request, Order $order)
-    {
-        if (!$order->canTransition('pay')) {
-            return response()->json([
-                'error' => 'Order cannot be paid in current state'
-            ], 422);
-        }
-
-        try {
-            $order->transition('pay', [
-                'payment_method' => $request->payment_method,
-                'payment_id' => $request->payment_id
-            ]);
-
-            return response()->json([
-                'message' => 'Payment processed successfully',
-                'state' => $order->currentState()
-            ]);
-        } catch (\Exception $e) {
-            return response()->json([
-                'error' => 'Payment processing failed'
-            ], 500);
-        }
-    }
-
-    public function getAvailableActions(Order $order)
-    {
-        return response()->json([
-            'current_state' => $order->currentState(),
-            'available_transitions' => $order->availableTransitions()
-        ]);
-    }
+try {
+    $order->transitionTo('ship');
+} catch (TransitionNotAllowedException $e) {
+    // Handle invalid transition
+    logger("Cannot ship order {$order->id}: " . $e->getMessage());
 }
 ```
 
-## 🧪 Testing State Machines
+## 🎨 Artisan Commands
 
-### Basic Testing
+Generate components quickly:
+
+```bash
+# Create state machine
+php artisan statecraft:make OrderStateMachine --model=Order
+
+# Create guard
+php artisan statecraft:make:guard PaymentGuard
+
+# Create action
+php artisan statecraft:make:action ProcessPayment
+
+# Validate state machine
+php artisan statecraft:validate OrderStateMachine
+
+# List all state machines
+php artisan statecraft:list
+```
+
+## 🧪 Testing Your State Machine
 
 ```php
 <?php
@@ -297,46 +382,38 @@ class OrderStateMachineTest extends TestCase
     {
         $order = Order::factory()->create();
         
-        $this->assertEquals('pending', $order->currentState());
+        $this->assertEquals('pending', $order->getCurrentState());
     }
-
-    public function test_order_can_transition_to_paid()
+    
+    public function test_order_can_be_paid()
     {
         $order = Order::factory()->create();
         
-        $this->assertTrue($order->canTransition('pay'));
+        $this->assertTrue($order->canTransitionTo('pay'));
         
-        $order->transition('pay');
+        $order->transitionTo('pay');
         
-        $this->assertEquals('paid', $order->currentState());
+        $this->assertEquals('paid', $order->getCurrentState());
     }
-
-    public function test_order_cannot_skip_states()
+    
+    public function test_pending_order_cannot_be_shipped()
     {
-        $order = Order::factory()->create(); // starts in 'pending'
+        $order = Order::factory()->create();
         
-        $this->assertFalse($order->canTransition('ship')); // can't ship pending order
+        $this->assertFalse($order->canTransitionTo('ship'));
     }
 }
 ```
 
-## 🚀 Next Steps
+## 🚀 What's Next?
 
-Now that you understand the basics, explore these advanced topics:
+Now that you understand the basics:
 
-### Core Features
-- [📋 YAML Configuration](YAML-Configuration) - Master the YAML syntax
-- [🛡️ Guards & Actions](Guards-&-Actions) - Implement business logic
-- [🎯 Events System](Events-System) - Build event-driven workflows
+1. **[Learn YAML Configuration](YAML-Configuration)** - Master the complete YAML syntax
+2. **[Explore Guards & Actions](Guards-&-Actions)** - Build complex business logic
+3. **[Study Real Examples](Examples-Collection)** - See complete implementations
+4. **[Set up Events](Events-System)** - Handle state change notifications
 
-### Real-World Examples
-- [📦 Order Workflow](Order-Workflow-Example) - E-commerce order processing
-- [📝 Article Publishing](Article-Publishing-Example) - Content management
-- [👤 User Subscription](User-Subscription-Example) - Subscription management
+---
 
-### Advanced Topics
-- [📊 State History](State-History) - Track and audit changes
-- [🧪 Testing Guide](Testing-Guide) - Comprehensive testing strategies
-- [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration
-
-Ready to implement complex business logic? Check out [🛡️ Guards & Actions](Guards-&-Actions)!
+**Ready for more advanced topics?** Dive into our [comprehensive examples](Examples-Collection) or learn about [Guards & Actions](Guards-&-Actions).

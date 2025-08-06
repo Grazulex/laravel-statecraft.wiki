@@ -1,413 +1,97 @@
 # 🛡️ Guards & Actions
 
-Implement powerful business logic with Guards and Actions in Laravel Statecraft.
-
-## 📖 Overview
-
-Guards and Actions are the core components that bring business logic to your state machines:
-
-- **Guards** - Validate whether a transition can occur (pre-transition checks)
-- **Actions** - Execute code during state transitions (business logic)
-
-Both Guards and Actions can be configured in YAML and are dynamically resolved through Laravel's container.
+Guards and Actions are the core business logic components of Laravel Statecraft. Guards control when transitions can occur, while Actions define what happens during transitions.
 
 ## 🛡️ Guards
 
-Guards are validation classes that determine if a state transition is allowed.
+Guards are conditions that must be met before a state transition can occur. They act as gatekeepers, ensuring business rules are enforced.
 
 ### Creating a Guard
 
-Guards must implement the `Guard` contract:
+Guards implement the `Guard` contract:
 
 ```php
 <?php
 
-namespace App\Guards;
+namespace App\StateMachine\Guards;
 
 use Grazulex\LaravelStatecraft\Contracts\Guard;
 use Illuminate\Database\Eloquent\Model;
 
 class PaymentGuard implements Guard
 {
-    public function passes(Model $model, array $context = []): bool
+    public function check(Model $model, string $from, string $to): bool
     {
-        // Return true if transition should be allowed
-        return $model->total > 0 && 
-               $model->customer->hasValidPaymentMethod();
+        // Your guard logic here
+        return $model->amount > 0 && $model->payment_method !== null;
     }
 }
 ```
 
 ### Guard Examples
 
-#### Simple Validation Guard
-
+#### Permission-based Guard
 ```php
 <?php
 
-namespace App\Guards;
-
-use Grazulex\LaravelStatecraft\Contracts\Guard;
-use Illuminate\Database\Eloquent\Model;
-
-class CanSubmitGuard implements Guard
-{
-    public function passes(Model $model, array $context = []): bool
-    {
-        return !empty($model->customer_email) && 
-               !empty($model->items) && 
-               $model->total > 0;
-    }
-}
-```
-
-#### Permission-Based Guard
-
-```php
-<?php
-
-namespace App\Guards;
+namespace App\StateMachine\Guards;
 
 use Grazulex\LaravelStatecraft\Contracts\Guard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 
-class IsManagerGuard implements Guard
+class IsManager implements Guard
 {
-    public function passes(Model $model, array $context = []): bool
+    public function check(Model $model, string $from, string $to): bool
     {
         $user = Auth::user();
         
-        return $user && $user->hasRole('manager');
+        if (!$user) {
+            return false;
+        }
+        
+        return $user->hasRole('manager') || $user->is_manager;
     }
 }
 ```
 
-#### Business Rule Guard
-
+#### Business Logic Guard
 ```php
 <?php
 
-namespace App\Guards;
+namespace App\StateMachine\Guards;
 
 use Grazulex\LaravelStatecraft\Contracts\Guard;
 use Illuminate\Database\Eloquent\Model;
 
-class MinimumAmountGuard implements Guard
+class HasMinimumAmount implements Guard
 {
-    public function passes(Model $model, array $context = []): bool
+    public function check(Model $model, string $from, string $to): bool
     {
-        $minimumAmount = $context['minimum_amount'] ?? 100;
-        
-        return $model->total >= $minimumAmount;
+        // Orders must be at least $10 to be processed
+        return $model->amount >= 10.00;
     }
 }
 ```
 
-### Using Guards in YAML
-
-#### Simple Guard
-
-```yaml
-transitions:
-  - name: pay
-    from: pending
-    to: paid
-    guard: PaymentGuard
-```
-
-#### Multiple Guards (AND logic)
-
-```yaml
-transitions:
-  - name: approve
-    from: pending
-    to: approved
-    guards: [IsManagerGuard, MinimumAmountGuard]
-```
-
-#### Guard with Context
-
-```yaml
-transitions:
-  - name: process_large_order
-    from: paid
-    to: processing
-    guard: 
-      class: MinimumAmountGuard
-      context:
-        minimum_amount: 1000
-```
-
-## ⚡ Actions
-
-Actions execute business logic during state transitions.
-
-### Creating an Action
-
-Actions must implement the `Action` contract:
-
+#### Inventory Guard
 ```php
 <?php
 
-namespace App\Actions;
+namespace App\StateMachine\Guards;
 
-use Grazulex\LaravelStatecraft\Contracts\Action;
+use Grazulex\LaravelStatecraft\Contracts\Guard;
 use Illuminate\Database\Eloquent\Model;
 
-class ProcessPaymentAction implements Action
+class HasInventory implements Guard
 {
-    public function execute(Model $model, array $context = []): void
+    public function check(Model $model, string $from, string $to): bool
     {
-        // Execute business logic
-        $paymentService = app(PaymentService::class);
-        $paymentService->processPayment($model, $context);
-        
-        // Update model
-        $model->update([
-            'payment_processed_at' => now(),
-            'payment_method' => $context['payment_method'] ?? 'default'
-        ]);
-    }
-}
-```
-
-### Action Examples
-
-#### Notification Action
-
-```php
-<?php
-
-namespace App\Actions;
-
-use Grazulex\LaravelStatecraft\Contracts\Action;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Mail;
-use App\Mail\OrderConfirmationMail;
-
-class SendConfirmationEmailAction implements Action
-{
-    public function execute(Model $model, array $context = []): void
-    {
-        if ($model->customer_email) {
-            Mail::to($model->customer_email)
-                ->send(new OrderConfirmationMail($model));
-        }
-    }
-}
-```
-
-#### Integration Action
-
-```php
-<?php
-
-namespace App\Actions;
-
-use Grazulex\LaravelStatecraft\Contracts\Action;
-use Illuminate\Database\Eloquent\Model;
-use App\Services\InventoryService;
-
-class UpdateInventoryAction implements Action
-{
-    public function __construct(
-        private InventoryService $inventoryService
-    ) {}
-
-    public function execute(Model $model, array $context = []): void
-    {
+        // Check if all order items are in stock
         foreach ($model->items as $item) {
-            $this->inventoryService->reserve(
-                $item['product_id'], 
-                $item['quantity']
-            );
-        }
-        
-        $model->update(['inventory_reserved_at' => now()]);
-    }
-}
-```
-
-#### Logging Action
-
-```php
-<?php
-
-namespace App\Actions;
-
-use Grazulex\LaravelStatecraft\Contracts\Action;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Log;
-
-class LogTransitionAction implements Action
-{
-    public function execute(Model $model, array $context = []): void
-    {
-        Log::info('State transition executed', [
-            'model' => get_class($model),
-            'model_id' => $model->id,
-            'from_state' => $context['from'] ?? 'unknown',
-            'to_state' => $context['to'] ?? 'unknown',
-            'transition' => $context['transition'] ?? 'unknown',
-            'user_id' => auth()->id(),
-            'timestamp' => now()
-        ]);
-    }
-}
-```
-
-### Using Actions in YAML
-
-#### Simple Action
-
-```yaml
-transitions:
-  - name: pay
-    from: pending
-    to: paid
-    action: ProcessPaymentAction
-```
-
-#### Multiple Actions (executed in sequence)
-
-```yaml
-transitions:
-  - name: ship
-    from: processing
-    to: shipped
-    actions: [CreateShipmentAction, SendTrackingEmailAction, UpdateInventoryAction]
-```
-
-#### Action with Context
-
-```yaml
-transitions:
-  - name: notify
-    from: pending
-    to: pending
-    action:
-      class: SendEmailAction
-      context:
-        template: reminder
-        delay_minutes: 60
-```
-
-## 🧩 Guard Expressions
-
-For complex business logic, use guard expressions with boolean operators.
-
-### AND Logic
-
-All conditions must be true:
-
-```yaml
-transitions:
-  - name: approve
-    from: pending
-    to: approved
-    guard:
-      and:
-        - IsManagerGuard
-        - MinimumAmountGuard
-        - HasValidPaymentGuard
-```
-
-### OR Logic
-
-At least one condition must be true:
-
-```yaml
-transitions:
-  - name: expedite
-    from: processing
-    to: shipped
-    guard:
-      or:
-        - IsVIPCustomerGuard
-        - HasExpressShippingGuard
-        - IsUrgentOrderGuard
-```
-
-### NOT Logic
-
-Condition must be false:
-
-```yaml
-transitions:
-  - name: approve
-    from: pending
-    to: approved
-    guard:
-      not: IsBlacklistedCustomerGuard
-```
-
-### Complex Expressions
-
-Combine multiple operators:
-
-```yaml
-transitions:
-  - name: auto_approve
-    from: pending
-    to: approved
-    guard:
-      and:
-        - or:
-          - IsVIPCustomerGuard
-          - HasManagerApprovalGuard
-        - not: IsBlacklistedCustomerGuard
-        - MinimumAmountGuard
-```
-
-### Nested Expressions
-
-```yaml
-guard:
-  and:
-    - IsManagerGuard
-    - or:
-      - and:
-        - MinimumAmountGuard
-        - HasValidPaymentGuard
-      - IsVIPCustomerGuard
-    - not:
-      - or:
-        - IsBlacklistedGuard
-        - IsFraudulentGuard
-```
-
-## 🔧 Advanced Features
-
-### Guards with Dependency Injection
-
-```php
-<?php
-
-namespace App\Guards;
-
-use Grazulex\LaravelStatecraft\Contracts\Guard;
-use Illuminate\Database\Eloquent\Model;
-use App\Services\PaymentService;
-use App\Services\FraudDetectionService;
-
-class PaymentSecurityGuard implements Guard
-{
-    public function __construct(
-        private PaymentService $paymentService,
-        private FraudDetectionService $fraudService
-    ) {}
-
-    public function passes(Model $model, array $context = []): bool
-    {
-        // Check payment method validity
-        if (!$this->paymentService->isValidPaymentMethod($model->payment_method)) {
-            return false;
-        }
-        
-        // Check for fraud
-        if ($this->fraudService->isSuspicious($model)) {
-            return false;
+            if ($item->product->stock < $item->quantity) {
+                return false;
+            }
         }
         
         return true;
@@ -415,222 +99,514 @@ class PaymentSecurityGuard implements Guard
 }
 ```
 
-### Actions with Service Integration
+#### Time-based Guard
+```php
+<?php
+
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\Guard;
+use Illuminate\Database\Eloquent\Model;
+use Carbon\Carbon;
+
+class IsWithinBusinessHours implements Guard
+{
+    public function check(Model $model, string $from, string $to): bool
+    {
+        $now = Carbon::now();
+        
+        // Only allow processing during business hours (9 AM - 5 PM)
+        return $now->hour >= 9 && $now->hour < 17 && $now->isWeekday();
+    }
+}
+```
+
+#### External Service Guard
+```php
+<?php
+
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\Guard;
+use Illuminate\Database\Eloquent\Model;
+use App\Services\PaymentGateway;
+
+class PaymentValidationGuard implements Guard
+{
+    public function __construct(
+        private PaymentGateway $paymentGateway
+    ) {}
+
+    public function check(Model $model, string $from, string $to): bool
+    {
+        // Validate payment with external gateway
+        return $this->paymentGateway->validatePayment(
+            $model->payment_token,
+            $model->amount
+        );
+    }
+}
+```
+
+### Guard with Context
+
+Guards can access additional context passed during transitions:
 
 ```php
 <?php
 
-namespace App\Actions;
+namespace App\StateMachine\Guards;
+
+use Grazulex\LaravelStatecraft\Contracts\GuardWithContext;
+use Illuminate\Database\Eloquent\Model;
+
+class PaymentMethodGuard implements GuardWithContext
+{
+    public function check(Model $model, string $from, string $to, array $context = []): bool
+    {
+        $allowedMethods = ['credit_card', 'paypal', 'bank_transfer'];
+        $paymentMethod = $context['payment_method'] ?? $model->payment_method;
+        
+        return in_array($paymentMethod, $allowedMethods);
+    }
+}
+```
+
+Usage with context:
+```php
+$order->transitionTo('pay', [
+    'payment_method' => 'credit_card',
+    'user_id' => auth()->id()
+]);
+```
+
+## ⚙️ Actions
+
+Actions define what happens during a state transition. They handle side effects like sending emails, updating records, or calling external services.
+
+### Creating an Action
+
+Actions implement the `Action` contract:
+
+```php
+<?php
+
+namespace App\StateMachine\Actions;
 
 use Grazulex\LaravelStatecraft\Contracts\Action;
 use Illuminate\Database\Eloquent\Model;
-use App\Services\NotificationService;
-use App\Services\AuditService;
 
-class ComplexNotificationAction implements Action
+class ProcessPayment implements Action
 {
-    public function __construct(
-        private NotificationService $notificationService,
-        private AuditService $auditService
-    ) {}
-
-    public function execute(Model $model, array $context = []): void
+    public function execute(Model $model, string $from, string $to): void
     {
-        // Send notifications
-        $this->notificationService->notifyStakeholders($model, [
-            'customer' => $model->customer_email,
-            'manager' => 'manager@company.com',
-            'warehouse' => 'warehouse@company.com'
-        ]);
-        
-        // Log audit trail
-        $this->auditService->logStateTransition($model, $context);
-        
-        // Update model with metadata
+        // Your action logic here
         $model->update([
-            'notifications_sent_at' => now(),
-            'notified_parties' => ['customer', 'manager', 'warehouse']
+            'paid_at' => now(),
+            'payment_status' => 'completed'
         ]);
     }
 }
 ```
 
-### Context-Aware Guards
+### Action Examples
+
+#### Email Notification Action
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Mail;
+use App\Mail\OrderConfirmationMail;
+
+class SendConfirmationEmail implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        Mail::to($model->customer_email)->send(
+            new OrderConfirmationMail($model)
+        );
+        
+        // Log the email sent
+        $model->update([
+            'confirmation_email_sent_at' => now()
+        ]);
+    }
+}
+```
+
+#### Inventory Management Action
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+
+class ReserveInventory implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        foreach ($model->items as $item) {
+            $product = $item->product;
+            
+            // Reserve inventory
+            $product->decrement('available_stock', $item->quantity);
+            $product->increment('reserved_stock', $item->quantity);
+        }
+        
+        $model->update([
+            'inventory_reserved_at' => now()
+        ]);
+    }
+}
+```
+
+#### External Service Action
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+use App\Services\ShippingService;
+
+class CreateShipment implements Action
+{
+    public function __construct(
+        private ShippingService $shippingService
+    ) {}
+
+    public function execute(Model $model, string $from, string $to): void
+    {
+        $shipment = $this->shippingService->createShipment([
+            'order_id' => $model->id,
+            'address' => $model->shipping_address,
+            'items' => $model->items->toArray()
+        ]);
+        
+        $model->update([
+            'tracking_number' => $shipment['tracking_number'],
+            'shipped_at' => now()
+        ]);
+    }
+}
+```
+
+#### Database Update Action
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+
+class UpdateOrderMetrics implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        // Update related models
+        $model->customer->increment('total_orders');
+        $model->customer->increment('total_spent', $model->amount);
+        
+        // Create audit log
+        $model->auditLogs()->create([
+            'action' => 'state_changed',
+            'from_state' => $from,
+            'to_state' => $to,
+            'user_id' => auth()->id(),
+            'metadata' => [
+                'timestamp' => now(),
+                'ip_address' => request()->ip()
+            ]
+        ]);
+    }
+}
+```
+
+### Action with Context
+
+Actions can access additional context:
 
 ```php
 <?php
 
-namespace App\Guards;
+namespace App\StateMachine\Actions;
 
-use Grazulex\LaravelStatecraft\Contracts\Guard;
+use Grazulex\LaravelStatecraft\Contracts\ActionWithContext;
 use Illuminate\Database\Eloquent\Model;
 
-class TimeBasedGuard implements Guard
+class ProcessPaymentWithMethod implements ActionWithContext
 {
-    public function passes(Model $model, array $context = []): bool
+    public function execute(Model $model, string $from, string $to, array $context = []): void
     {
-        $allowedHours = $context['allowed_hours'] ?? [9, 17]; // 9 AM to 5 PM
-        $currentHour = now()->hour;
+        $paymentMethod = $context['payment_method'] ?? 'default';
+        $userId = $context['user_id'] ?? null;
         
-        return $currentHour >= $allowedHours[0] && 
-               $currentHour <= $allowedHours[1];
+        // Process payment with specific method
+        $result = PaymentProcessor::process($model, $paymentMethod);
+        
+        $model->update([
+            'payment_method' => $paymentMethod,
+            'payment_processor_id' => $result['transaction_id'],
+            'processed_by' => $userId,
+            'paid_at' => now()
+        ]);
     }
 }
+```
+
+## 🔄 YAML Configuration
+
+### Simple Guards and Actions
+```yaml
+transitions:
+  - name: approve
+    from: pending
+    to: approved
+    guard: IsManager
+    action: SendApprovalEmail
+```
+
+### Complex Guard Logic
+```yaml
+transitions:
+  - name: auto_approve
+    from: pending
+    to: approved
+    guard:
+      and:
+        - HasMinimumAmount
+        - IsRegularCustomer
+        - not: IsBlacklisted
+        - or:
+            - IsVIPCustomer
+            - HasManagerApproval
+```
+
+### Multiple Actions
+```yaml
+transitions:
+  - name: ship
+    from: processing
+    to: shipped
+    guard: HasInventory
+    action:
+      - ReserveInventory
+      - CreateShipment
+      - SendTrackingEmail
+      - UpdateMetrics
+```
+
+### Method-based Guards and Actions
+Use model methods directly:
+```yaml
+transitions:
+  - name: validate
+    from: draft
+    to: pending
+    guard: isValid          # Calls $model->isValid()
+    action: sendForReview   # Calls $model->sendForReview()
 ```
 
 ## 🧪 Testing Guards and Actions
 
 ### Testing Guards
-
 ```php
 <?php
 
 namespace Tests\Unit\Guards;
 
-use App\Guards\PaymentGuard;
+use App\StateMachine\Guards\IsManager;
 use App\Models\Order;
-use App\Models\Customer;
+use App\Models\User;
 use Tests\TestCase;
 
-class PaymentGuardTest extends TestCase
+class IsManagerTest extends TestCase
 {
-    public function test_passes_with_valid_payment()
+    public function test_manager_can_approve_order()
     {
-        $customer = Customer::factory()->withValidPayment()->create();
-        $order = Order::factory()->create([
-            'customer_id' => $customer->id,
-            'total' => 100.00
-        ]);
+        $manager = User::factory()->manager()->create();
+        $this->actingAs($manager);
         
-        $guard = new PaymentGuard();
+        $order = Order::factory()->create();
+        $guard = new IsManager();
         
-        $this->assertTrue($guard->passes($order));
+        $this->assertTrue($guard->check($order, 'pending', 'approved'));
     }
     
-    public function test_fails_with_zero_total()
+    public function test_regular_user_cannot_approve_order()
     {
-        $order = Order::factory()->create(['total' => 0]);
-        $guard = new PaymentGuard();
+        $user = User::factory()->create();
+        $this->actingAs($user);
         
-        $this->assertFalse($guard->passes($order));
+        $order = Order::factory()->create();
+        $guard = new IsManager();
+        
+        $this->assertFalse($guard->check($order, 'pending', 'approved'));
     }
 }
 ```
 
 ### Testing Actions
-
 ```php
 <?php
 
 namespace Tests\Unit\Actions;
 
-use App\Actions\SendConfirmationEmailAction;
+use App\StateMachine\Actions\SendConfirmationEmail;
 use App\Models\Order;
 use Illuminate\Support\Facades\Mail;
-use App\Mail\OrderConfirmationMail;
 use Tests\TestCase;
 
-class SendConfirmationEmailActionTest extends TestCase
+class SendConfirmationEmailTest extends TestCase
 {
     public function test_sends_confirmation_email()
     {
         Mail::fake();
         
         $order = Order::factory()->create([
-            'customer_email' => 'test@example.com'
+            'customer_email' => 'customer@example.com'
         ]);
         
-        $action = new SendConfirmationEmailAction();
-        $action->execute($order);
+        $action = new SendConfirmationEmail();
+        $action->execute($order, 'pending', 'paid');
         
         Mail::assertSent(OrderConfirmationMail::class, function ($mail) use ($order) {
-            return $mail->hasTo('test@example.com');
+            return $mail->hasTo('customer@example.com');
         });
+        
+        $this->assertNotNull($order->fresh()->confirmation_email_sent_at);
     }
 }
 ```
 
-### Integration Testing
+## 🔧 Advanced Patterns
 
+### Conditional Actions
 ```php
 <?php
 
-namespace Tests\Feature;
+namespace App\StateMachine\Actions;
 
-use App\Models\Order;
-use Tests\TestCase;
+use Grazulex\LaravelStatecraft\Contracts\ActionWithContext;
+use Illuminate\Database\Eloquent\Model;
 
-class OrderStateMachineTest extends TestCase
+class ConditionalNotification implements ActionWithContext
 {
-    public function test_payment_transition_with_guard_and_action()
+    public function execute(Model $model, string $from, string $to, array $context = []): void
     {
-        $order = Order::factory()->withValidPayment()->create();
+        // Only send email if customer opted in
+        if ($model->customer->email_notifications_enabled) {
+            Mail::to($model->customer->email)->send(
+                new OrderStatusChangedMail($model, $from, $to)
+            );
+        }
         
-        // Verify guard passes
-        $this->assertTrue($order->canTransition('pay'));
-        
-        // Execute transition (guard + action)
-        $order->transition('pay');
-        
-        // Verify state change
-        $this->assertEquals('paid', $order->currentState());
-        
-        // Verify action was executed
-        $this->assertNotNull($order->payment_processed_at);
+        // Always send SMS for urgent orders
+        if ($model->is_urgent) {
+            SMS::send($model->customer->phone, "Order #{$model->id} status: {$to}");
+        }
     }
 }
 ```
 
-## 📁 Project Organization
+### Rollback Actions
+```php
+<?php
 
-### Directory Structure
+namespace App\StateMachine\Actions;
 
-```
-app/
-├── Guards/
-│   ├── Payment/
-│   │   ├── PaymentGuard.php
-│   │   ├── PaymentSecurityGuard.php
-│   │   └── MinimumAmountGuard.php
-│   ├── Access/
-│   │   ├── IsManagerGuard.php
-│   │   ├── IsCustomerGuard.php
-│   │   └── IsVIPGuard.php
-│   └── Business/
-│       ├── InventoryGuard.php
-│       ├── TimeBasedGuard.php
-│       └── RegionGuard.php
-├── Actions/
-│   ├── Notifications/
-│   │   ├── SendEmailAction.php
-│   │   ├── SendSMSAction.php
-│   │   └── PushNotificationAction.php
-│   ├── Integration/
-│   │   ├── UpdateInventoryAction.php
-│   │   ├── CreateShipmentAction.php
-│   │   └── ProcessPaymentAction.php
-│   └── Audit/
-│       ├── LogTransitionAction.php
-│       └── CreateAuditTrailAction.php
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+
+class RollbackInventory implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        // Return reserved inventory to available stock
+        foreach ($model->items as $item) {
+            $product = $item->product;
+            $product->increment('available_stock', $item->quantity);
+            $product->decrement('reserved_stock', $item->quantity);
+        }
+        
+        $model->update([
+            'inventory_released_at' => now()
+        ]);
+    }
+}
 ```
 
-## 🚀 Next Steps
+## 📋 Best Practices
 
-Now that you understand Guards and Actions, explore:
+### Guard Best Practices
+- Keep guards simple and focused on a single condition
+- Use descriptive class names (e.g., `HasValidPayment`, `IsWithinBusinessHours`)
+- Handle edge cases (null values, missing data)
+- Make guards stateless when possible
+- Use dependency injection for external services
 
-### Core Features
-- [🎯 Events System](Events-System) - Event-driven workflows
-- [📊 State History](State-History) - Track state changes
-- [📋 YAML Configuration](YAML-Configuration) - Master YAML syntax
+### Action Best Practices
+- Make actions idempotent when possible
+- Handle failures gracefully
+- Log important actions for auditing
+- Keep actions focused on a single responsibility
+- Use queues for time-consuming operations
 
-### Real-World Examples
-- [📦 Order Workflow](Order-Workflow-Example) - E-commerce processing
-- [📝 Article Publishing](Article-Publishing-Example) - Content management
-- [👤 User Subscription](User-Subscription-Example) - Subscription workflows
+### Error Handling
+```php
+<?php
 
-### Advanced Topics
-- [🧪 Testing Guide](Testing-Guide) - Test your guards and actions
-- [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration
-- [🛠️ Console Commands](Console-Commands) - CLI tools
+namespace App\StateMachine\Actions;
 
-Ready to implement event-driven workflows? Check out [🎯 Events System](Events-System)!
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
+
+class RobustPaymentAction implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        try {
+            $result = PaymentGateway::charge($model->amount, $model->payment_token);
+            
+            $model->update([
+                'payment_id' => $result['id'],
+                'paid_at' => now()
+            ]);
+            
+        } catch (\Exception $e) {
+            Log::error("Payment failed for order {$model->id}: " . $e->getMessage());
+            
+            // Mark payment as failed but don't throw exception
+            // Let the state machine handle the transition
+            $model->update([
+                'payment_error' => $e->getMessage(),
+                'payment_attempted_at' => now()
+            ]);
+            
+            throw $e; // Re-throw to prevent state transition
+        }
+    }
+}
+```
+
+## 🚀 What's Next?
+
+Now that you understand Guards & Actions:
+
+1. **[Learn about Events](Events-System)** - Handle state change notifications
+2. **[Explore State History](State-History)** - Track and audit changes
+3. **[See Real Examples](Examples-Collection)** - Complete workflow implementations
+4. **[Test Your Logic](Testing-Guide)** - Ensure guards and actions work correctly
+
+---
+
+**Need inspiration?** Check out our [examples collection](Examples-Collection) for real-world guard and action implementations.

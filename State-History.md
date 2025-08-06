@@ -1,387 +1,382 @@
 # 📊 State History
 
-Track and audit all state changes with Laravel Statecraft's comprehensive history system.
+Laravel Statecraft provides comprehensive state history tracking, allowing you to audit all state changes, analyze workflows, and maintain a complete audit trail of your model's lifecycle.
 
-## 📖 Overview
+## 🏗️ Setup
 
-Laravel Statecraft can automatically track state transitions, providing a complete audit trail of state changes for your models. This is essential for:
+### Enable History Tracking
 
-- **Compliance and auditing** - Track who changed what and when
-- **Debugging workflows** - Understand how models reached their current state
-- **Business analytics** - Analyze workflow performance and patterns
-- **User transparency** - Show customers their order/request history
-
-## ⚙️ Configuration
-
-### Enabling History
-
-History tracking is configured in `config/statecraft.php`:
-
-```php
-return [
-    'history' => [
-        'enabled' => true, // Enable history tracking globally
-        'table' => 'state_machine_histories', // Database table name
-        'model' => \Grazulex\LaravelStatecraft\Models\StateMachineHistory::class,
-        
-        // Performance options
-        'queue_recording' => false, // Queue history recording for performance
-        'batch_size' => 100, // Batch size for bulk operations
-        
-        // Cleanup options
-        'cleanup_enabled' => false, // Auto-cleanup old records
-        'retention_days' => 365, // Keep records for 1 year
-    ],
-];
-```
-
-### Per-State Machine History
-
-You can also configure history per state machine in YAML:
-
-```yaml
-name: OrderStateMachine
-model: App\Models\Order
-initial_state: pending
-
-config:
-  enable_history: true
-  history_metadata: true
-
-states:
-  # ... states definition
-```
-
-### Database Migration
-
-Publish and run the history migration:
+First, publish and run the migrations:
 
 ```bash
 php artisan vendor:publish --tag=statecraft-migrations
 php artisan migrate
 ```
 
-This creates the `state_machine_histories` table:
+This creates the `state_machine_histories` table.
+
+### Configuration
+
+Enable history tracking in your configuration:
+
+```php
+// config/statecraft.php
+'enable_history' => true,
+```
+
+## 📋 History Table Structure
+
+The `state_machine_histories` table stores:
 
 ```php
 Schema::create('state_machine_histories', function (Blueprint $table) {
     $table->id();
-    $table->morphs('model'); // model_type, model_id
-    $table->string('state_machine');
-    $table->string('transition')->nullable();
-    $table->string('from_state')->nullable();
-    $table->string('to_state');
-    $table->string('guard')->nullable();
-    $table->string('action')->nullable();
-    $table->json('context')->nullable(); // Transition context data
-    $table->json('metadata')->nullable(); // Additional metadata
-    $table->unsignedBigInteger('user_id')->nullable(); // Who made the change
+    $table->string('model_type');           // Model class name
+    $table->unsignedBigInteger('model_id'); // Model ID
+    $table->string('from_state');           // Previous state
+    $table->string('to_state');             // New state
+    $table->string('transition');           // Transition name
+    $table->json('context')->nullable();    // Additional context
+    $table->unsignedBigInteger('user_id')->nullable(); // User who triggered
+    $table->timestamp('transitioned_at');   // When it happened
     $table->timestamps();
     
     $table->index(['model_type', 'model_id']);
-    $table->index('created_at');
-    $table->index('user_id');
+    $table->index('transitioned_at');
 });
 ```
 
-## 🔧 Model Setup
+## 🔍 Accessing History
 
-### HasStateHistory Trait
-
-Add the `HasStateHistory` trait to your models:
-
-```php
-<?php
-
-namespace App\Models;
-
-use Illuminate\Database\Eloquent\Model;
-use Grazulex\LaravelStatecraft\HasStateMachine;
-use Grazulex\LaravelStatecraft\HasStateHistory;
-
-class Order extends Model
-{
-    use HasStateMachine, HasStateHistory;
-    
-    protected $stateMachine = 'OrderStateMachine';
-    
-    protected $fillable = [
-        'customer_id',
-        'total',
-        'status',
-    ];
-}
-```
-
-### Custom History Model
-
-Create a custom history model if needed:
-
-```php
-<?php
-
-namespace App\Models;
-
-use Grazulex\LaravelStatecraft\Models\StateMachineHistory as BaseHistory;
-
-class OrderHistory extends BaseHistory
-{
-    protected $table = 'order_state_histories';
-    
-    protected $casts = [
-        'context' => 'array',
-        'metadata' => 'array',
-        'created_at' => 'datetime',
-        'updated_at' => 'datetime',
-    ];
-    
-    // Add custom relationships
-    public function user()
-    {
-        return $this->belongsTo(User::class);
-    }
-    
-    public function order()
-    {
-        return $this->morphTo('model');
-    }
-}
-```
-
-## 📝 Recording History
-
-### Automatic Recording
-
-When history is enabled, transitions are automatically recorded:
-
-```php
-$order = Order::create(['total' => 100.00]);
-// History: null -> pending (initial state)
-
-$order->transition('pay');
-// History: pending -> paid (via 'pay' transition)
-
-$order->transition('process');
-// History: paid -> processing (via 'process' transition)
-```
-
-### Manual Recording
-
-You can also manually record history entries:
-
-```php
-use Grazulex\LaravelStatecraft\Models\StateMachineHistory;
-
-StateMachineHistory::create([
-    'model_type' => Order::class,
-    'model_id' => $order->id,
-    'state_machine' => 'OrderStateMachine',
-    'transition' => 'manual_update',
-    'from_state' => 'processing',
-    'to_state' => 'on_hold',
-    'context' => ['reason' => 'Customer request'],
-    'metadata' => ['manual' => true],
-    'user_id' => auth()->id(),
-]);
-```
-
-### Recording with Context
-
-Provide additional context during transitions:
-
-```php
-$order->transition('ship', [
-    'tracking_number' => 'ABC123',
-    'carrier' => 'DHL',
-    'estimated_delivery' => '2024-01-15',
-    'warehouse_id' => 5
-]);
-
-// Context is automatically saved to history
-```
-
-## 🔍 Querying History
-
-### Basic History Retrieval
+### Get Model History
 
 ```php
 $order = Order::find(1);
 
-// Get all history for the model
-$history = $order->stateHistory()
-    ->orderBy('created_at')
-    ->get();
+// Get all state history
+$history = $order->getStateHistory();
 
 foreach ($history as $record) {
-    echo "Transition: {$record->from_state} → {$record->to_state}\n";
-    echo "Via: {$record->transition}\n";
-    echo "When: {$record->created_at}\n";
-    echo "Who: {$record->user_id}\n";
-    
-    if ($record->context) {
-        echo "Context: " . json_encode($record->context) . "\n";
-    }
-    
-    echo "---\n";
+    echo "Changed from {$record->from_state} to {$record->to_state} at {$record->transitioned_at}";
+    echo "Transition: {$record->transition}";
+    echo "User: {$record->user_id}";
 }
 ```
 
-### Latest Transition
+### Get Latest State Change
 
 ```php
-// Get the most recent transition
-$latest = $order->latestStateTransition();
+$order = Order::find(1);
 
-if ($latest) {
-    echo "Last changed from {$latest->from_state} to {$latest->to_state}";
-    echo " on {$latest->created_at}";
+$lastChange = $order->getLastStateChange();
+
+if ($lastChange) {
+    echo "Last changed to: {$lastChange->to_state}";
+    echo "At: {$lastChange->transitioned_at}";
 }
 ```
 
-### Filtered History
+### History with Relationships
 
 ```php
-// Get transitions for specific transition name
-$paymentHistory = $order->stateHistory()
-    ->where('transition', 'pay')
-    ->get();
+// Get history with user information
+$history = $order->getStateHistory()->with('user');
 
-// Get transitions to specific state
-$approvedHistory = $order->stateHistory()
-    ->where('to_state', 'approved')
-    ->get();
+foreach ($history as $record) {
+    $userName = $record->user ? $record->user->name : 'System';
+    echo "Changed by: {$userName}";
+}
+```
 
-// Get transitions in date range
-$recentHistory = $order->stateHistory()
-    ->where('created_at', '>=', now()->subDays(30))
-    ->get();
+## 📈 History Analysis
 
-// Get transitions by user
-$userHistory = $order->stateHistory()
+### Count Transitions
+
+```php
+// Count total state changes
+$totalChanges = $order->getStateHistory()->count();
+
+// Count specific transitions
+$paymentCount = $order->getStateHistory()
+    ->where('to_state', 'paid')
+    ->count();
+
+// Count transitions by user
+$userTransitions = $order->getStateHistory()
     ->where('user_id', auth()->id())
-    ->get();
+    ->count();
 ```
 
-### Advanced Queries
+### Time Analysis
 
 ```php
-// Count transitions by state
-$stateDistribution = $order->stateHistory()
-    ->select('to_state', DB::raw('count(*) as total'))
-    ->groupBy('to_state')
-    ->get();
+// Get time spent in each state
+$order = Order::find(1);
+$history = $order->getStateHistory()->orderBy('transitioned_at');
 
-// Average time in each state
-$stateTimings = $order->stateHistory()
-    ->select(
-        'to_state',
-        DB::raw('AVG(TIMESTAMPDIFF(SECOND, LAG(created_at) OVER (ORDER BY created_at), created_at)) as avg_seconds')
-    )
-    ->get();
+$timeInStates = [];
+$previousTime = $order->created_at;
 
-// Find longest time between transitions
-$longestGap = $order->stateHistory()
-    ->select(
-        'from_state',
-        'to_state',
-        'created_at',
-        DB::raw('TIMESTAMPDIFF(SECOND, LAG(created_at) OVER (ORDER BY created_at), created_at) as gap_seconds')
-    )
-    ->orderBy('gap_seconds', 'desc')
-    ->first();
-```
-
-## 📊 History Analytics
-
-### State Duration Analysis
-
-```php
-class OrderAnalytics
-{
-    public function getAverageStateTime(string $state): float
-    {
-        // Calculate average time spent in a specific state
-        return StateMachineHistory::where('to_state', $state)
-            ->join(
-                'state_machine_histories as next',
-                function ($join) {
-                    $join->on('next.model_id', '=', 'state_machine_histories.model_id')
-                         ->whereRaw('next.created_at > state_machine_histories.created_at');
-                }
-            )
-            ->select(DB::raw('AVG(TIMESTAMPDIFF(HOUR, state_machine_histories.created_at, next.created_at)) as avg_hours'))
-            ->value('avg_hours') ?? 0;
-    }
+foreach ($history as $record) {
+    $state = $record->from_state;
+    $duration = $previousTime->diffInMinutes($record->transitioned_at);
     
-    public function getTransitionFrequency(): Collection
-    {
-        // Get most common transitions
-        return StateMachineHistory::select(
-                'transition',
-                'from_state',
-                'to_state',
-                DB::raw('count(*) as frequency')
-            )
-            ->whereNotNull('transition')
-            ->groupBy(['transition', 'from_state', 'to_state'])
-            ->orderBy('frequency', 'desc')
-            ->get();
-    }
-    
-    public function getFailurePatterns(): Collection
-    {
-        // Find patterns in cancelled/failed orders
-        return StateMachineHistory::where('to_state', 'cancelled')
-            ->with('model')
-            ->select(
-                'from_state',
-                DB::raw('count(*) as cancellation_count'),
-                DB::raw('JSON_EXTRACT(context, "$.reason") as reason')
-            )
-            ->groupBy(['from_state', 'reason'])
-            ->orderBy('cancellation_count', 'desc')
-            ->get();
-    }
+    $timeInStates[$state] = ($timeInStates[$state] ?? 0) + $duration;
+    $previousTime = $record->transitioned_at;
 }
+
+// Time in current state
+$currentStateDuration = $previousTime->diffInMinutes(now());
+$timeInStates[$order->getCurrentState()] = $currentStateDuration;
+```
+
+### Workflow Analysis
+
+```php
+// Find common transition paths
+$transitions = Order::join('state_machine_histories', function ($join) {
+        $join->on('orders.id', '=', 'state_machine_histories.model_id')
+             ->where('state_machine_histories.model_type', Order::class);
+    })
+    ->selectRaw('from_state, to_state, COUNT(*) as count')
+    ->groupBy('from_state', 'to_state')
+    ->orderBy('count', 'desc')
+    ->get();
+
+foreach ($transitions as $transition) {
+    echo "{$transition->from_state} → {$transition->to_state}: {$transition->count} times\n";
+}
+```
+
+## 📊 Reports and Analytics
+
+### Daily State Changes
+
+```php
+use App\Models\StateHistory;
+
+// Get daily transition counts
+$dailyStats = StateHistory::where('model_type', Order::class)
+    ->where('transitioned_at', '>=', now()->subDays(30))
+    ->selectRaw('DATE(transitioned_at) as date, to_state, COUNT(*) as count')
+    ->groupBy('date', 'to_state')
+    ->orderBy('date')
+    ->get();
+
+// Group by date for chart display
+$chartData = $dailyStats->groupBy('date')->map(function ($dayData) {
+    return $dayData->pluck('count', 'to_state');
+});
 ```
 
 ### Performance Metrics
 
 ```php
-class WorkflowMetrics
+// Average time from creation to completion
+$completionTimes = Order::join('state_machine_histories', function ($join) {
+        $join->on('orders.id', '=', 'state_machine_histories.model_id')
+             ->where('state_machine_histories.to_state', 'delivered');
+    })
+    ->selectRaw('orders.created_at, state_machine_histories.transitioned_at')
+    ->selectRaw('TIMESTAMPDIFF(HOUR, orders.created_at, state_machine_histories.transitioned_at) as hours')
+    ->get();
+
+$averageCompletionTime = $completionTimes->avg('hours');
+echo "Average completion time: {$averageCompletionTime} hours";
+```
+
+### State Distribution
+
+```php
+// Current state distribution
+$stateDistribution = Order::selectRaw('status, COUNT(*) as count')
+    ->groupBy('status')
+    ->pluck('count', 'status');
+
+// Historical state distribution
+$historicalDistribution = StateHistory::where('model_type', Order::class)
+    ->where('transitioned_at', '>=', now()->subMonth())
+    ->selectRaw('to_state, COUNT(*) as count')
+    ->groupBy('to_state')
+    ->pluck('count', 'to_state');
+```
+
+## 🔍 Advanced History Queries
+
+### Complex Filtering
+
+```php
+// Find orders that were cancelled after being paid
+$cancelledAfterPayment = StateHistory::where('model_type', Order::class)
+    ->where('to_state', 'cancelled')
+    ->whereIn('model_id', function ($query) {
+        $query->select('model_id')
+              ->from('state_machine_histories')
+              ->where('model_type', Order::class)
+              ->where('to_state', 'paid');
+    })
+    ->with('model')
+    ->get();
+```
+
+### User Activity Tracking
+
+```php
+// Track which users are most active in state changes
+$userActivity = StateHistory::where('model_type', Order::class)
+    ->where('transitioned_at', '>=', now()->subWeek())
+    ->selectRaw('user_id, COUNT(*) as transitions, COUNT(DISTINCT model_id) as orders_affected')
+    ->groupBy('user_id')
+    ->with('user')
+    ->orderBy('transitions', 'desc')
+    ->get();
+
+foreach ($userActivity as $activity) {
+    $user = $activity->user ? $activity->user->name : 'System';
+    echo "{$user}: {$activity->transitions} transitions on {$activity->orders_affected} orders\n";
+}
+```
+
+### Anomaly Detection
+
+```php
+// Find orders with unusual state patterns
+$unusualPatterns = StateHistory::where('model_type', Order::class)
+    ->selectRaw('model_id, COUNT(*) as transition_count')
+    ->groupBy('model_id')
+    ->having('transition_count', '>', 10) // More than 10 transitions
+    ->with('model')
+    ->get();
+
+// Find rapid state changes (multiple changes in short time)
+$rapidChanges = StateHistory::where('model_type', Order::class)
+    ->where('transitioned_at', '>=', now()->subHour())
+    ->selectRaw('model_id, COUNT(*) as changes_last_hour')
+    ->groupBy('model_id')
+    ->having('changes_last_hour', '>', 3)
+    ->get();
+```
+
+## 📱 UI Integration
+
+### History Timeline Component
+
+```php
+// In your controller
+public function showOrderHistory(Order $order)
 {
-    public function getCompletionTimes(): Collection
+    $history = $order->getStateHistory()
+        ->with('user')
+        ->orderBy('transitioned_at', 'desc')
+        ->get();
+    
+    return view('orders.history', compact('order', 'history'));
+}
+```
+
+```blade
+{{-- resources/views/orders/history.blade.php --}}
+<div class="timeline">
+    @foreach($history as $record)
+        <div class="timeline-item">
+            <div class="timeline-marker state-{{ $record->to_state }}"></div>
+            <div class="timeline-content">
+                <h4>{{ ucfirst($record->to_state) }}</h4>
+                <p>
+                    Transitioned from <strong>{{ $record->from_state }}</strong> 
+                    to <strong>{{ $record->to_state }}</strong>
+                </p>
+                <small>
+                    {{ $record->transitioned_at->format('M j, Y g:i A') }}
+                    @if($record->user)
+                        by {{ $record->user->name }}
+                    @endif
+                </small>
+            </div>
+        </div>
+    @endforeach
+</div>
+```
+
+### State Duration Display
+
+```php
+// Helper to calculate state durations
+class StateDurationCalculator
+{
+    public static function calculate(Model $model): array
     {
-        // Calculate time from start to completion
-        return Order::join('state_machine_histories as start', function ($join) {
-                $join->on('start.model_id', '=', 'orders.id')
-                     ->where('start.to_state', 'pending');
-            })
-            ->join('state_machine_histories as end', function ($join) {
-                $join->on('end.model_id', '=', 'orders.id')
-                     ->where('end.to_state', 'delivered');
-            })
-            ->select([
-                'orders.id',
-                'start.created_at as started_at',
-                'end.created_at as completed_at',
-                DB::raw('TIMESTAMPDIFF(HOUR, start.created_at, end.created_at) as completion_hours')
-            ])
-            ->orderBy('completion_hours', 'desc')
-            ->get();
+        $history = $model->getStateHistory()->orderBy('transitioned_at')->get();
+        $durations = [];
+        $previousTime = $model->created_at;
+        
+        foreach ($history as $record) {
+            $duration = $previousTime->diffInMinutes($record->transitioned_at);
+            $durations[$record->from_state] = $duration;
+            $previousTime = $record->transitioned_at;
+        }
+        
+        // Current state duration
+        $currentDuration = $previousTime->diffInMinutes(now());
+        $durations[$model->getCurrentState()] = $currentDuration;
+        
+        return $durations;
+    }
+}
+```
+
+## 📈 Dashboard Metrics
+
+### State Machine Dashboard
+
+```php
+// Dashboard controller
+class StateMachineDashboardController extends Controller
+{
+    public function index()
+    {
+        $metrics = [
+            'total_orders' => Order::count(),
+            'state_distribution' => $this->getStateDistribution(),
+            'daily_transitions' => $this->getDailyTransitions(),
+            'average_completion_time' => $this->getAverageCompletionTime(),
+            'most_active_users' => $this->getMostActiveUsers(),
+        ];
+        
+        return view('dashboard.state-machine', compact('metrics'));
     }
     
-    public function getBottlenecks(): Collection
+    private function getStateDistribution()
     {
-        // Find states where orders spend the most time
-        return StateMachineHistory::select([
-                'to_state',
-                DB::raw('AVG(TIMESTAMPDIFF(HOUR, created_at, LEAD(created_at) OVER (PARTITION BY model_id ORDER BY created_at))) as avg_hours'),
-                DB::raw('COUNT(*) as transition_count')
-            ])
-            ->having('avg_hours', '>', 0)
-            ->groupBy('to_state')
-            ->orderBy('avg_hours', 'desc')
+        return Order::selectRaw('status, COUNT(*) as count')
+            ->groupBy('status')
+            ->pluck('count', 'status');
+    }
+    
+    private function getDailyTransitions()
+    {
+        return StateHistory::where('model_type', Order::class)
+            ->where('transitioned_at', '>=', now()->subDays(7))
+            ->selectRaw('DATE(transitioned_at) as date, COUNT(*) as count')
+            ->groupBy('date')
+            ->orderBy('date')
+            ->pluck('count', 'date');
+    }
+    
+    private function getAverageCompletionTime()
+    {
+        // Implementation for average completion time calculation
+    }
+    
+    private function getMostActiveUsers()
+    {
+        return StateHistory::where('model_type', Order::class)
+            ->where('transitioned_at', '>=', now()->subWeek())
+            ->selectRaw('user_id, COUNT(*) as transitions')
+            ->groupBy('user_id')
+            ->with('user')
+            ->orderBy('transitions', 'desc')
+            ->limit(10)
             ->get();
     }
 }
@@ -397,195 +392,139 @@ class WorkflowMetrics
 namespace Tests\Feature;
 
 use App\Models\Order;
-use Grazulex\LaravelStatecraft\Models\StateMachineHistory;
+use App\Models\StateHistory;
 use Tests\TestCase;
 
 class StateHistoryTest extends TestCase
 {
-    public function test_history_is_recorded_on_transition()
+    public function test_state_change_is_recorded_in_history()
     {
-        $order = Order::factory()->create();
+        $order = Order::factory()->create(['status' => 'pending']);
         
-        $this->assertDatabaseHas('state_machine_histories', [
-            'model_type' => Order::class,
-            'model_id' => $order->id,
-            'to_state' => 'pending',
-            'from_state' => null, // Initial state
-        ]);
+        $this->assertEquals(0, $order->getStateHistory()->count());
         
-        $order->transition('pay');
+        $order->transitionTo('pay');
         
-        $this->assertDatabaseHas('state_machine_histories', [
-            'model_type' => Order::class,
-            'model_id' => $order->id,
-            'from_state' => 'pending',
-            'to_state' => 'paid',
-            'transition' => 'pay',
-        ]);
+        $this->assertEquals(1, $order->getStateHistory()->count());
+        
+        $history = $order->getLastStateChange();
+        $this->assertEquals('pending', $history->from_state);
+        $this->assertEquals('paid', $history->to_state);
+    }
+    
+    public function test_user_is_recorded_in_history()
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        
+        $order = Order::factory()->create(['status' => 'pending']);
+        $order->transitionTo('pay');
+        
+        $history = $order->getLastStateChange();
+        $this->assertEquals($user->id, $history->user_id);
     }
     
     public function test_context_is_stored_in_history()
     {
-        $order = Order::factory()->create();
+        $order = Order::factory()->create(['status' => 'pending']);
         
-        $order->transition('ship', [
-            'tracking_number' => 'ABC123',
-            'carrier' => 'DHL'
-        ]);
+        $context = ['payment_method' => 'credit_card', 'amount' => 100];
+        $order->transitionTo('pay', $context);
         
-        $history = $order->latestStateTransition();
-        
-        $this->assertEquals('ABC123', $history->context['tracking_number']);
-        $this->assertEquals('DHL', $history->context['carrier']);
-    }
-    
-    public function test_history_relationships()
-    {
-        $order = Order::factory()->create();
-        $order->transition('pay');
-        
-        $history = $order->stateHistory()->first();
-        
-        $this->assertInstanceOf(Order::class, $history->model);
-        $this->assertEquals($order->id, $history->model->id);
+        $history = $order->getLastStateChange();
+        $this->assertEquals($context, $history->context);
     }
 }
 ```
 
-### Testing History Queries
+## 🔧 Custom History Models
+
+### Extending History Functionality
 
 ```php
-public function test_history_filtering()
+<?php
+
+namespace App\Models;
+
+use Grazulex\LaravelStatecraft\Models\StateHistory as BaseStateHistory;
+
+class StateHistory extends BaseStateHistory
 {
-    $order = Order::factory()->create();
+    protected $casts = [
+        'context' => 'array',
+        'transitioned_at' => 'datetime',
+    ];
     
-    $order->transition('pay');
-    $order->transition('process');
-    $order->transition('ship');
-    
-    // Test filtering by transition
-    $payHistory = $order->stateHistory()
-        ->where('transition', 'pay')
-        ->first();
-    
-    $this->assertEquals('pending', $payHistory->from_state);
-    $this->assertEquals('paid', $payHistory->to_state);
-    
-    // Test counting
-    $this->assertEquals(4, $order->stateHistory()->count()); // Including initial
-}
-```
-
-## 🧹 History Cleanup
-
-### Automatic Cleanup
-
-Configure automatic cleanup for old records:
-
-```php
-// config/statecraft.php
-'history' => [
-    'cleanup_enabled' => true,
-    'retention_days' => 365, // Keep for 1 year
-    'cleanup_command' => true, // Enable cleanup command
-],
-```
-
-### Manual Cleanup
-
-```bash
-# Clean up old history records
-php artisan statecraft:cleanup-history --days=365
-
-# Clean up for specific model
-php artisan statecraft:cleanup-history --model="App\\Models\\Order" --days=90
-
-# Dry run to see what would be deleted
-php artisan statecraft:cleanup-history --days=365 --dry-run
-```
-
-### Custom Cleanup Logic
-
-```php
-class HistoryCleanupService
-{
-    public function cleanupCompletedOrders(int $days = 90): int
+    // Add custom relationships
+    public function user()
     {
-        // Only cleanup history for completed orders older than X days
-        $deletedCount = StateMachineHistory::whereHasMorph('model', Order::class, function ($query) use ($days) {
-                $query->where('status', 'delivered')
-                      ->where('updated_at', '<', now()->subDays($days));
-            })
-            ->delete();
+        return $this->belongsTo(User::class);
+    }
+    
+    // Add custom methods
+    public function getDurationInPreviousStateAttribute()
+    {
+        $previousRecord = static::where('model_type', $this->model_type)
+            ->where('model_id', $this->model_id)
+            ->where('transitioned_at', '<', $this->transitioned_at)
+            ->orderBy('transitioned_at', 'desc')
+            ->first();
             
-        return $deletedCount;
+        if (!$previousRecord) {
+            // Calculate from model creation
+            $model = $this->model;
+            return $model->created_at->diffInMinutes($this->transitioned_at);
+        }
+        
+        return $previousRecord->transitioned_at->diffInMinutes($this->transitioned_at);
     }
 }
 ```
 
-## 📈 Best Practices
+## 📊 Export and Reporting
 
-### Performance Optimization
-
-1. **Index frequently queried columns**:
-```php
-Schema::table('state_machine_histories', function (Blueprint $table) {
-    $table->index(['model_type', 'model_id', 'created_at']);
-    $table->index(['to_state', 'created_at']);
-    $table->index('user_id');
-});
-```
-
-2. **Queue history recording** for high-volume applications:
-```php
-'history' => [
-    'queue_recording' => true,
-    'queue_connection' => 'database',
-]
-```
-
-3. **Partition large tables** by date for better performance.
-
-### Data Retention
-
-1. **Set appropriate retention periods** based on compliance requirements
-2. **Archive old data** instead of deleting for audit purposes  
-3. **Implement tiered storage** (hot/warm/cold) for large datasets
-
-### Monitoring
+### CSV Export
 
 ```php
-class HistoryMonitoring
+public function exportHistory(Order $order)
 {
-    public function checkHistoryHealth(): array
-    {
-        return [
-            'total_records' => StateMachineHistory::count(),
-            'oldest_record' => StateMachineHistory::oldest('created_at')->value('created_at'),
-            'newest_record' => StateMachineHistory::latest('created_at')->value('created_at'),
-            'models_with_history' => StateMachineHistory::distinct('model_type')->count(),
-            'average_records_per_model' => StateMachineHistory::count() / StateMachineHistory::distinct(['model_type', 'model_id'])->count(),
-        ];
+    $history = $order->getStateHistory()->with('user')->get();
+    
+    $csv = "Date,From State,To State,Transition,User,Duration (minutes)\n";
+    
+    $previousTime = $order->created_at;
+    
+    foreach ($history as $record) {
+        $duration = $previousTime->diffInMinutes($record->transitioned_at);
+        $userName = $record->user ? $record->user->name : 'System';
+        
+        $csv .= sprintf(
+            "%s,%s,%s,%s,%s,%d\n",
+            $record->transitioned_at->format('Y-m-d H:i:s'),
+            $record->from_state,
+            $record->to_state,
+            $record->transition,
+            $userName,
+            $duration
+        );
+        
+        $previousTime = $record->transitioned_at;
     }
+    
+    return response($csv)
+        ->header('Content-Type', 'text/csv')
+        ->header('Content-Disposition', 'attachment; filename="order-' . $order->id . '-history.csv"');
 }
 ```
 
-## 🚀 Next Steps
+## 🚀 What's Next?
 
-Now that you understand state history, explore:
+Now that you understand State History:
 
-### Core Features
-- [🧪 Testing Guide](Testing-Guide) - Test your state machines
-- [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration
-- [🛠️ Console Commands](Console-Commands) - CLI tools for history management
+1. **[Learn Console Commands](Console-Commands)** - Use CLI tools for management
+2. **[Explore Testing Guide](Testing-Guide)** - Test your state machines effectively
+3. **[See Real Examples](Examples-Collection)** - Complete workflow implementations
 
-### Real-World Examples
-- [📦 Order Workflow](Order-Workflow-Example) - Order processing with history
-- [📝 Article Publishing](Article-Publishing-Example) - Content workflow history
-- [👤 User Subscription](User-Subscription-Example) - Subscription history
+---
 
-### Advanced Topics
-- [💡 Examples Collection](Examples-Collection) - Complete examples
-- [🔄 User Workflow](User-Workflow-Guide) - Advanced patterns
-
-Ready to test your state machines? Check out [🧪 Testing Guide](Testing-Guide)!
+**Ready to track your state changes?** State history provides powerful insights into your workflow performance and user behavior patterns.

@@ -1,88 +1,100 @@
 # 🧪 Testing Guide
 
-Comprehensive testing strategies for Laravel Statecraft state machines, guards, and actions.
+Testing state machines is crucial for ensuring your workflows behave correctly. Laravel Statecraft provides comprehensive testing utilities and patterns to make testing easy and reliable.
 
-## 📖 Overview
+## 🏗️ Test Setup
 
-Testing state machines requires verifying:
-- **State transitions** work correctly
-- **Guards** properly validate conditions
-- **Actions** execute expected business logic
-- **Events** are dispatched correctly
-- **History** is recorded accurately
+### Basic Test Configuration
 
-Laravel Statecraft provides built-in testing utilities and follows Laravel testing conventions.
-
-## 🛠️ Testing Utilities
-
-### StateMachineTester Class
-
-Laravel Statecraft includes testing assertions for common state machine testing scenarios:
+First, ensure your test environment is properly configured:
 
 ```php
-use Grazulex\LaravelStatecraft\Testing\StateMachineTester;
+// tests/TestCase.php
+<?php
 
-class OrderTest extends TestCase
+namespace Tests;
+
+use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+abstract class TestCase extends BaseTestCase
 {
-    public function test_order_workflow()
+    use CreatesApplication, RefreshDatabase;
+
+    protected function setUp(): void
     {
-        $order = Order::factory()->create();
+        parent::setUp();
         
-        // Test current state
-        StateMachineTester::assertInState($order, 'pending');
+        // Disable state machine cache for tests
+        config(['statecraft.cache.enabled' => false]);
         
-        // Test allowed transitions
-        StateMachineTester::assertTransitionAllowed($order, 'pay');
-        StateMachineTester::assertTransitionBlocked($order, 'ship');
-        
-        // Test available transitions
-        StateMachineTester::assertHasAvailableTransitions($order, ['pay', 'cancel']);
+        // Enable history tracking for tests
+        config(['statecraft.enable_history' => true]);
     }
 }
 ```
 
-### Available Assertions
+### State Machine Factory
 
-#### State Assertions
-
-```php
-// Assert model is in specific state
-StateMachineTester::assertInState($model, 'pending');
-StateMachineTester::assertInState($model, 'pending', 'Custom error message');
-
-// Assert model is not in specific state
-StateMachineTester::assertNotInState($model, 'cancelled');
-```
-
-#### Transition Assertions
+Create factories for testing different states:
 
 ```php
-// Assert transition is allowed
-StateMachineTester::assertTransitionAllowed($model, 'approve');
+// database/factories/OrderFactory.php
+<?php
 
-// Assert transition is blocked
-StateMachineTester::assertTransitionBlocked($model, 'ship');
+namespace Database\Factories;
 
-// Assert model has specific available transitions
-StateMachineTester::assertHasAvailableTransitions($model, ['approve', 'reject']);
+use App\Models\Order;
+use Illuminate\Database\Eloquent\Factories\Factory;
 
-// Assert model has no available transitions
-StateMachineTester::assertHasNoAvailableTransitions($model);
-```
+class OrderFactory extends Factory
+{
+    protected $model = Order::class;
 
-#### Method Assertions
+    public function definition()
+    {
+        return [
+            'amount' => $this->faker->randomFloat(2, 10, 1000),
+            'customer_email' => $this->faker->email,
+            'status' => 'pending',
+        ];
+    }
 
-```php
-// Assert dynamic method can be executed
-StateMachineTester::assertCanExecuteMethod($model, 'approve');
+    public function pending()
+    {
+        return $this->state(['status' => 'pending']);
+    }
 
-// Assert dynamic method cannot be executed
-StateMachineTester::assertCannotExecuteMethod($model, 'ship');
+    public function paid()
+    {
+        return $this->state(['status' => 'paid']);
+    }
+
+    public function processing()
+    {
+        return $this->state(['status' => 'processing']);
+    }
+
+    public function shipped()
+    {
+        return $this->state(['status' => 'shipped']);
+    }
+
+    public function delivered()
+    {
+        return $this->state(['status' => 'delivered']);
+    }
+
+    public function cancelled()
+    {
+        return $this->state(['status' => 'cancelled']);
+    }
+}
 ```
 
 ## 🔄 Testing State Transitions
 
-### Basic Transition Testing
+### Basic Transition Tests
 
 ```php
 <?php
@@ -91,110 +103,76 @@ namespace Tests\Feature;
 
 use App\Models\Order;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Grazulex\LaravelStatecraft\Testing\StateMachineTester;
 
 class OrderStateMachineTest extends TestCase
 {
-    use RefreshDatabase;
-    
     public function test_order_starts_in_pending_state()
     {
         $order = Order::factory()->create();
         
-        StateMachineTester::assertInState($order, 'pending');
-        $this->assertEquals('pending', $order->currentState());
+        $this->assertEquals('pending', $order->getCurrentState());
     }
-    
-    public function test_order_can_transition_to_paid()
+
+    public function test_order_can_transition_from_pending_to_paid()
     {
-        $order = Order::factory()->withValidPayment()->create();
+        $order = Order::factory()->pending()->create();
         
-        StateMachineTester::assertTransitionAllowed($order, 'pay');
+        $this->assertTrue($order->canTransitionTo('pay'));
         
-        $order->transition('pay');
+        $order->transitionTo('pay');
         
-        StateMachineTester::assertInState($order, 'paid');
-        $this->assertNotNull($order->payment_processed_at);
+        $this->assertEquals('paid', $order->getCurrentState());
     }
-    
-    public function test_order_cannot_skip_payment()
+
+    public function test_order_cannot_skip_states()
+    {
+        $order = Order::factory()->pending()->create();
+        
+        $this->assertFalse($order->canTransitionTo('ship'));
+        
+        $this->expectException(\Grazulex\LaravelStatecraft\Exceptions\TransitionNotAllowedException::class);
+        $order->transitionTo('ship');
+    }
+
+    public function test_completed_workflow()
     {
         $order = Order::factory()->create();
         
-        StateMachineTester::assertTransitionBlocked($order, 'process');
+        // Full workflow test
+        $order->transitionTo('pay');
+        $this->assertEquals('paid', $order->getCurrentState());
         
-        $this->expectException(\Exception::class);
-        $order->transition('process');
-    }
-    
-    public function test_complete_workflow()
-    {
-        $order = Order::factory()->withValidPayment()->create();
+        $order->transitionTo('process');
+        $this->assertEquals('processing', $order->getCurrentState());
         
-        // Payment flow
-        $order->transition('pay');
-        StateMachineTester::assertInState($order, 'paid');
+        $order->transitionTo('ship');
+        $this->assertEquals('shipped', $order->getCurrentState());
         
-        // Processing flow
-        $order->transition('process');
-        StateMachineTester::assertInState($order, 'processing');
-        
-        // Shipping flow
-        $order->transition('ship', ['tracking_number' => 'ABC123']);
-        StateMachineTester::assertInState($order, 'shipped');
-        
-        // Delivery flow
-        $order->transition('deliver');
-        StateMachineTester::assertInState($order, 'delivered');
-        
-        // No more transitions available
-        StateMachineTester::assertHasNoAvailableTransitions($order);
+        $order->transitionTo('deliver');
+        $this->assertEquals('delivered', $order->getCurrentState());
     }
 }
 ```
 
-### Testing with Context Data
+### Testing with Context
 
 ```php
-public function test_transition_with_context_data()
+public function test_transition_with_context()
 {
-    $order = Order::factory()->create(['status' => 'processing']);
+    $order = Order::factory()->pending()->create();
     
-    $order->transition('ship', [
-        'tracking_number' => 'ABC123',
-        'carrier' => 'DHL',
-        'estimated_delivery' => '2024-01-15'
-    ]);
+    $context = [
+        'payment_method' => 'credit_card',
+        'user_id' => 1
+    ];
     
-    StateMachineTester::assertInState($order, 'shipped');
+    $order->transitionTo('pay', $context);
     
-    $this->assertEquals('ABC123', $order->tracking_number);
-    $this->assertEquals('DHL', $order->carrier);
-}
-```
-
-### Testing Failed Transitions
-
-```php
-public function test_invalid_transition_throws_exception()
-{
-    $order = Order::factory()->create(); // starts in 'pending'
+    $this->assertEquals('paid', $order->getCurrentState());
     
-    $this->expectException(\Grazulex\LaravelStatecraft\Exceptions\InvalidTransitionException::class);
-    $this->expectExceptionMessage('Transition "ship" is not allowed from state "pending"');
-    
-    $order->transition('ship');
-}
-
-public function test_guard_failure_blocks_transition()
-{
-    $order = Order::factory()->create(['total' => 0]); // Invalid amount
-    
-    StateMachineTester::assertTransitionBlocked($order, 'pay');
-    
-    $this->expectException(\Grazulex\LaravelStatecraft\Exceptions\GuardFailedException::class);
-    $order->transition('pay');
+    // Verify context was stored in history
+    $history = $order->getLastStateChange();
+    $this->assertEquals($context, $history->context);
 }
 ```
 
@@ -207,97 +185,65 @@ public function test_guard_failure_blocks_transition()
 
 namespace Tests\Unit\Guards;
 
-use App\Guards\PaymentGuard;
+use App\StateMachine\Guards\PaymentGuard;
 use App\Models\Order;
-use App\Models\User;
 use Tests\TestCase;
 
 class PaymentGuardTest extends TestCase
 {
-    public function test_passes_with_valid_payment()
+    public function test_allows_transition_with_valid_amount()
     {
-        $customer = User::factory()->withValidPaymentMethod()->create();
-        $order = Order::factory()->create([
-            'customer_id' => $customer->id,
-            'total' => 100.00
-        ]);
-        
+        $order = Order::factory()->make(['amount' => 100.00]);
         $guard = new PaymentGuard();
         
-        $this->assertTrue($guard->passes($order));
+        $this->assertTrue($guard->check($order, 'pending', 'paid'));
     }
-    
-    public function test_fails_with_zero_total()
+
+    public function test_blocks_transition_with_zero_amount()
     {
-        $order = Order::factory()->create(['total' => 0]);
+        $order = Order::factory()->make(['amount' => 0]);
         $guard = new PaymentGuard();
         
-        $this->assertFalse($guard->passes($order));
+        $this->assertFalse($guard->check($order, 'pending', 'paid'));
     }
-    
-    public function test_fails_without_payment_method()
+
+    public function test_blocks_transition_with_negative_amount()
     {
-        $customer = User::factory()->withoutPaymentMethod()->create();
-        $order = Order::factory()->create([
-            'customer_id' => $customer->id,
-            'total' => 100.00
-        ]);
-        
+        $order = Order::factory()->make(['amount' => -50.00]);
         $guard = new PaymentGuard();
         
-        $this->assertFalse($guard->passes($order));
-    }
-    
-    public function test_passes_with_context()
-    {
-        $order = Order::factory()->create(['total' => 50]);
-        $guard = new PaymentGuard();
-        
-        // Fails with default minimum
-        $this->assertFalse($guard->passes($order));
-        
-        // Passes with lower minimum in context
-        $this->assertTrue($guard->passes($order, ['minimum_amount' => 25]));
+        $this->assertFalse($guard->check($order, 'pending', 'paid'));
     }
 }
 ```
 
-### Testing Guard Dependencies
+### Integration Testing Guards
 
 ```php
-public function test_guard_with_service_dependencies()
+public function test_guard_prevents_invalid_transitions()
 {
-    // Mock external services
-    $paymentService = $this->createMock(PaymentService::class);
-    $paymentService->expects($this->once())
-               ->method('isValidPaymentMethod')
-               ->willReturn(true);
+    $order = Order::factory()->create(['amount' => 0]);
     
-    $this->app->instance(PaymentService::class, $paymentService);
+    $this->assertFalse($order->canTransitionTo('pay'));
     
-    $order = Order::factory()->create(['total' => 100]);
-    $guard = app(PaymentGuard::class);
+    $this->expectException(\Grazulex\LaravelStatecraft\Exceptions\TransitionNotAllowedException::class);
+    $order->transitionTo('pay');
+}
+
+public function test_guard_with_dependency_injection()
+{
+    // Mock external service
+    $this->mock(\App\Services\PaymentService::class, function ($mock) {
+        $mock->shouldReceive('validatePayment')->andReturn(true);
+    });
     
-    $this->assertTrue($guard->passes($order));
+    $order = Order::factory()->pending()->create();
+    
+    $this->assertTrue($order->canTransitionTo('pay'));
 }
 ```
 
-### Testing Complex Guard Expressions
-
-```php
-public function test_complex_guard_expression()
-{
-    $order = Order::factory()->vip()->create(['total' => 50]);
-    
-    // Test that VIP customer bypasses minimum amount
-    StateMachineTester::assertTransitionAllowed($order, 'expedite');
-    
-    $regularOrder = Order::factory()->regular()->create(['total' => 50]);
-    StateMachineTester::assertTransitionBlocked($regularOrder, 'expedite');
-}
-```
-
-## ⚡ Testing Actions
+## ⚙️ Testing Actions
 
 ### Unit Testing Actions
 
@@ -306,35 +252,14 @@ public function test_complex_guard_expression()
 
 namespace Tests\Unit\Actions;
 
-use App\Actions\ProcessPaymentAction;
+use App\StateMachine\Actions\SendConfirmationEmail;
 use App\Models\Order;
-use App\Services\PaymentService;
+use App\Mail\OrderConfirmationMail;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
-class ProcessPaymentActionTest extends TestCase
+class SendConfirmationEmailTest extends TestCase
 {
-    public function test_processes_payment_successfully()
-    {
-        $paymentService = $this->createMock(PaymentService::class);
-        $paymentService->expects($this->once())
-                      ->method('processPayment')
-                      ->willReturn([
-                          'payment_id' => 'pay_123',
-                          'status' => 'succeeded'
-                      ]);
-        
-        $this->app->instance(PaymentService::class, $paymentService);
-        
-        $order = Order::factory()->create(['total' => 100]);
-        $action = app(ProcessPaymentAction::class);
-        
-        $action->execute($order);
-        
-        $this->assertEquals('pay_123', $order->fresh()->payment_id);
-        $this->assertNotNull($order->fresh()->payment_processed_at);
-    }
-    
     public function test_sends_confirmation_email()
     {
         Mail::fake();
@@ -343,27 +268,24 @@ class ProcessPaymentActionTest extends TestCase
             'customer_email' => 'customer@example.com'
         ]);
         
-        $action = new ProcessPaymentAction();
-        $action->execute($order);
+        $action = new SendConfirmationEmail();
+        $action->execute($order, 'pending', 'paid');
         
-        Mail::assertSent(\App\Mail\PaymentConfirmationMail::class, function ($mail) {
+        Mail::assertSent(OrderConfirmationMail::class, function ($mail) use ($order) {
             return $mail->hasTo('customer@example.com');
         });
     }
-    
-    public function test_handles_payment_failure()
+
+    public function test_updates_model_after_sending_email()
     {
-        $paymentService = $this->createMock(PaymentService::class);
-        $paymentService->method('processPayment')
-                      ->will($this->throwException(new \Exception('Payment failed')));
-        
-        $this->app->instance(PaymentService::class, $paymentService);
+        Mail::fake();
         
         $order = Order::factory()->create();
-        $action = app(ProcessPaymentAction::class);
         
-        $this->expectException(\Exception::class);
-        $action->execute($order);
+        $action = new SendConfirmationEmail();
+        $action->execute($order, 'pending', 'paid');
+        
+        $this->assertNotNull($order->fresh()->confirmation_email_sent_at);
     }
 }
 ```
@@ -371,33 +293,26 @@ class ProcessPaymentActionTest extends TestCase
 ### Testing Action Side Effects
 
 ```php
-public function test_inventory_reservation_action()
+public function test_inventory_action_updates_stock()
 {
-    $inventoryService = $this->createMock(InventoryService::class);
-    $inventoryService->expects($this->exactly(2))
-                    ->method('reserve')
-                    ->willReturn(['reservation_id' => 'res_123']);
-    
-    $this->app->instance(InventoryService::class, $inventoryService);
-    
-    $order = Order::factory()->create([
-        'items' => [
-            ['product_id' => 1, 'quantity' => 2],
-            ['product_id' => 2, 'quantity' => 1],
-        ]
+    $product = Product::factory()->create(['stock' => 100]);
+    $order = Order::factory()->create();
+    $order->items()->create([
+        'product_id' => $product->id,
+        'quantity' => 5
     ]);
     
-    $action = app(ReserveInventoryAction::class);
-    $action->execute($order);
+    $action = new ReserveInventory();
+    $action->execute($order, 'paid', 'processing');
     
-    $this->assertNotNull($order->fresh()->inventory_reserved_at);
-    $this->assertNotEmpty($order->fresh()->inventory_reservations);
+    $this->assertEquals(95, $product->fresh()->available_stock);
+    $this->assertEquals(5, $product->fresh()->reserved_stock);
 }
 ```
 
 ## 🎯 Testing Events
 
-### Testing Event Dispatch
+### Event Firing Tests
 
 ```php
 <?php
@@ -409,52 +324,35 @@ use Grazulex\LaravelStatecraft\Events\StateTransitioned;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
-class OrderEventsTest extends TestCase
+class StateEventsTest extends TestCase
 {
-    public function test_state_transitioned_event_is_dispatched()
+    public function test_state_transition_fires_event()
     {
         Event::fake();
         
         $order = Order::factory()->create();
-        $order->transition('pay');
+        $order->transitionTo('pay');
         
         Event::assertDispatched(StateTransitioned::class, function ($event) use ($order) {
-            return $event->model->id === $order->id &&
-                   $event->from === 'pending' &&
-                   $event->to === 'paid' &&
-                   $event->transition === 'pay';
+            return $event->model->is($order) &&
+                   $event->fromState === 'pending' &&
+                   $event->toState === 'paid';
         });
     }
-    
-    public function test_events_contain_correct_context()
+
+    public function test_failed_transition_fires_failed_event()
     {
         Event::fake();
         
-        $order = Order::factory()->create(['status' => 'processing']);
-        $order->transition('ship', [
-            'tracking_number' => 'ABC123',
-            'carrier' => 'DHL'
-        ]);
+        $order = Order::factory()->create(['amount' => 0]);
         
-        Event::assertDispatched(StateTransitioned::class, function ($event) {
-            return $event->context['tracking_number'] === 'ABC123' &&
-                   $event->context['carrier'] === 'DHL';
-        });
-    }
-    
-    public function test_event_listeners_execute()
-    {
-        $order = Order::factory()->create();
+        try {
+            $order->transitionTo('pay');
+        } catch (\Exception $e) {
+            // Expected to fail
+        }
         
-        // Mock the listener
-        $listener = $this->createMock(OrderStateTransitionListener::class);
-        $listener->expects($this->once())->method('handle');
-        
-        Event::listen(StateTransitioned::class, function ($event) use ($listener) {
-            $listener->handle($event);
-        });
-        
-        $order->transition('pay');
+        Event::assertDispatched(\Grazulex\LaravelStatecraft\Events\StateTransitionFailed::class);
     }
 }
 ```
@@ -462,446 +360,331 @@ class OrderEventsTest extends TestCase
 ### Testing Event Listeners
 
 ```php
-<?php
-
-namespace Tests\Unit\Listeners;
-
-use App\Listeners\OrderStateTransitionListener;
-use App\Models\Order;
-use Grazulex\LaravelStatecraft\Events\StateTransitioned;
-use Illuminate\Support\Facades\Mail;
-use Tests\TestCase;
-
-class OrderStateTransitionListenerTest extends TestCase
+public function test_order_listener_sends_notification()
 {
-    public function test_sends_email_on_payment()
-    {
-        Mail::fake();
-        
-        $order = Order::factory()->create(['customer_email' => 'test@example.com']);
-        $event = new StateTransitioned($order, 'pending', 'paid', 'pay');
-        
-        $listener = new OrderStateTransitionListener();
-        $listener->handle($event);
-        
-        Mail::assertSent(\App\Mail\PaymentConfirmationMail::class);
-    }
+    Mail::fake();
     
-    public function test_updates_crm_on_shipping()
-    {
-        $crmService = $this->createMock(CRMService::class);
-        $crmService->expects($this->once())
-                  ->method('updateOrderStatus');
-        
-        $this->app->instance(CRMService::class, $crmService);
-        
-        $order = Order::factory()->create();
-        $event = new StateTransitioned($order, 'processing', 'shipped', 'ship');
-        
-        $listener = app(OrderStateTransitionListener::class);
-        $listener->handle($event);
-    }
+    $order = Order::factory()->create();
+    $order->transitionTo('pay');
+    
+    // Verify listener was triggered
+    Mail::assertSent(OrderConfirmationMail::class);
 }
 ```
 
-## 📊 Testing History
+## 📊 Testing State History
 
-### Testing History Recording
+### History Recording Tests
 
 ```php
-<?php
-
-namespace Tests\Feature;
-
-use App\Models\Order;
-use Grazulex\LaravelStatecraft\Models\StateMachineHistory;
-use Tests\TestCase;
-
-class StateHistoryTest extends TestCase
+public function test_state_changes_are_recorded()
 {
-    public function test_history_is_recorded()
-    {
-        config(['statecraft.history.enabled' => true]);
-        
-        $order = Order::factory()->create();
-        
-        // Initial state should be recorded
-        $this->assertDatabaseHas('state_machine_histories', [
-            'model_type' => Order::class,
-            'model_id' => $order->id,
-            'to_state' => 'pending',
-            'from_state' => null,
-        ]);
-        
-        $order->transition('pay');
-        
-        // Transition should be recorded
-        $this->assertDatabaseHas('state_machine_histories', [
-            'model_type' => Order::class,
-            'model_id' => $order->id,
-            'from_state' => 'pending',
-            'to_state' => 'paid',
-            'transition' => 'pay',
-        ]);
-    }
+    $order = Order::factory()->create();
     
-    public function test_context_is_stored_in_history()
-    {
-        config(['statecraft.history.enabled' => true]);
-        
-        $order = Order::factory()->create(['status' => 'processing']);
-        
-        $order->transition('ship', [
-            'tracking_number' => 'ABC123',
-            'carrier' => 'DHL'
-        ]);
-        
-        $history = StateMachineHistory::where('model_id', $order->id)
-                                     ->where('transition', 'ship')
-                                     ->first();
-        
-        $this->assertEquals('ABC123', $history->context['tracking_number']);
-        $this->assertEquals('DHL', $history->context['carrier']);
-    }
+    $this->assertEquals(0, $order->getStateHistory()->count());
     
-    public function test_history_relationships()
-    {
-        config(['statecraft.history.enabled' => true]);
-        
-        $order = Order::factory()->create();
-        $order->transition('pay');
-        
-        $history = $order->stateHistory()->first();
-        
-        $this->assertInstanceOf(Order::class, $history->model);
-        $this->assertEquals($order->id, $history->model->id);
-    }
+    $order->transitionTo('pay');
+    
+    $this->assertEquals(1, $order->getStateHistory()->count());
+    
+    $history = $order->getLastStateChange();
+    $this->assertEquals('pending', $history->from_state);
+    $this->assertEquals('paid', $history->to_state);
+}
+
+public function test_user_is_recorded_in_history()
+{
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    
+    $order = Order::factory()->create();
+    $order->transitionTo('pay');
+    
+    $history = $order->getLastStateChange();
+    $this->assertEquals($user->id, $history->user_id);
 }
 ```
 
-## 🔧 Testing Utilities and Helpers
+## 🔄 Testing Complex Workflows
+
+### Multi-Step Workflow Tests
+
+```php
+public function test_complete_order_workflow()
+{
+    $order = Order::factory()->create();
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    
+    // Track each step
+    $steps = [
+        'pay' => 'paid',
+        'process' => 'processing',
+        'ship' => 'shipped',
+        'deliver' => 'delivered'
+    ];
+    
+    foreach ($steps as $transition => $expectedState) {
+        $this->assertTrue($order->canTransitionTo($transition));
+        $order->transitionTo($transition);
+        $this->assertEquals($expectedState, $order->getCurrentState());
+    }
+    
+    // Verify complete history
+    $history = $order->getStateHistory();
+    $this->assertCount(4, $history);
+}
+```
+
+### Error Recovery Tests
+
+```php
+public function test_failed_transition_does_not_change_state()
+{
+    $order = Order::factory()->create(['amount' => 0]);
+    $originalState = $order->getCurrentState();
+    
+    try {
+        $order->transitionTo('pay');
+    } catch (\Exception $e) {
+        // Expected to fail
+    }
+    
+    $this->assertEquals($originalState, $order->getCurrentState());
+}
+```
+
+## 🎭 Mocking and Stubbing
+
+### Mocking External Services
+
+```php
+public function test_payment_processing_with_mock()
+{
+    // Mock payment service
+    $this->mock(\App\Services\PaymentGateway::class, function ($mock) {
+        $mock->shouldReceive('processPayment')
+             ->once()
+             ->with(100.00, 'credit_card')
+             ->andReturn(['status' => 'success', 'id' => 'txn_123']);
+    });
+    
+    $order = Order::factory()->create(['amount' => 100.00]);
+    
+    $order->transitionTo('pay', ['payment_method' => 'credit_card']);
+    
+    $this->assertEquals('paid', $order->getCurrentState());
+}
+```
+
+### Stubbing Guards and Actions
+
+```php
+public function test_with_stubbed_guard()
+{
+    // Create a test-specific guard that always passes
+    $this->app->bind(\App\StateMachine\Guards\PaymentGuard::class, function () {
+        return new class implements \Grazulex\LaravelStatecraft\Contracts\Guard {
+            public function check($model, $from, $to): bool {
+                return true;
+            }
+        };
+    });
+    
+    $order = Order::factory()->create(['amount' => 0]);
+    
+    // Should now pass even with zero amount
+    $this->assertTrue($order->canTransitionTo('pay'));
+}
+```
+
+## 📈 Performance Testing
+
+### Load Testing State Machines
+
+```php
+public function test_bulk_transitions_performance()
+{
+    $orders = Order::factory()->count(1000)->create();
+    
+    $startTime = microtime(true);
+    
+    foreach ($orders as $order) {
+        $order->transitionTo('pay');
+    }
+    
+    $endTime = microtime(true);
+    $duration = $endTime - $startTime;
+    
+    // Should complete within reasonable time
+    $this->assertLessThan(10, $duration, 'Bulk transitions took too long');
+}
+```
+
+### Memory Usage Tests
+
+```php
+public function test_state_machine_memory_usage()
+{
+    $startMemory = memory_get_usage();
+    
+    $orders = Order::factory()->count(100)->create();
+    
+    foreach ($orders as $order) {
+        $order->transitionTo('pay');
+        $order->transitionTo('process');
+        $order->transitionTo('ship');
+    }
+    
+    $endMemory = memory_get_usage();
+    $memoryUsed = $endMemory - $startMemory;
+    
+    // Memory usage should be reasonable
+    $this->assertLessThan(50 * 1024 * 1024, $memoryUsed, 'Memory usage too high');
+}
+```
+
+## 🔧 Test Utilities
 
 ### Custom Test Assertions
 
-Create custom assertions for your specific use cases:
-
 ```php
-<?php
-
-namespace Tests\Concerns;
-
-use Grazulex\LaravelStatecraft\Testing\StateMachineTester;
-
-trait OrderAssertions
+// tests/TestCase.php
+protected function assertStateEquals($expected, $model)
 {
-    protected function assertOrderCanBePaid($order, $message = '')
-    {
-        StateMachineTester::assertTransitionAllowed($order, 'pay', $message);
-        $this->assertTrue($order->customer->hasValidPaymentMethod(), 'Customer must have valid payment method');
-        $this->assertGreaterThan(0, $order->total, 'Order total must be greater than 0');
-    }
-    
-    protected function assertOrderIsProcessable($order, $message = '')
-    {
-        StateMachineTester::assertInState($order, 'paid', $message);
-        $this->assertNotNull($order->payment_id, 'Order must have payment ID');
-        $this->assertTrue($this->hasInventoryAvailable($order), 'Inventory must be available');
-    }
-    
-    protected function assertOrderIsShippable($order, $message = '')
-    {
-        StateMachineTester::assertInState($order, 'processing', $message);
-        $this->assertNotNull($order->shipping_address, 'Order must have shipping address');
-        $this->assertNotNull($order->inventory_reserved_at, 'Inventory must be reserved');
-    }
-    
-    private function hasInventoryAvailable($order): bool
-    {
-        // Custom inventory check logic
-        return true;
-    }
+    $this->assertEquals($expected, $model->getCurrentState(), 
+        "Expected state '{$expected}' but got '{$model->getCurrentState()}'");
+}
+
+protected function assertCanTransition($model, $transition)
+{
+    $this->assertTrue($model->canTransitionTo($transition),
+        "Model should be able to transition via '{$transition}'");
+}
+
+protected function assertCannotTransition($model, $transition)
+{
+    $this->assertFalse($model->canTransitionTo($transition),
+        "Model should not be able to transition via '{$transition}'");
 }
 ```
 
-### Factory States
-
-Create factory states for different workflow states:
+### Test Data Builders
 
 ```php
-<?php
-
-namespace Database\Factories;
-
-use App\Models\Order;
-use Illuminate\Database\Eloquent\Factories\Factory;
-
-class OrderFactory extends Factory
+class OrderBuilder
 {
-    public function definition()
+    private $attributes = [];
+
+    public static function anOrder(): self
     {
-        return [
-            'customer_id' => User::factory(),
-            'total' => $this->faker->randomFloat(2, 10, 1000),
-            'items' => [
-                ['product_id' => 1, 'quantity' => 1, 'price' => 50],
-                ['product_id' => 2, 'quantity' => 2, 'price' => 25],
-            ],
-            'status' => 'pending',
-        ];
+        return new self();
     }
-    
-    public function paid()
+
+    public function withAmount(float $amount): self
     {
-        return $this->state(function (array $attributes) {
-            return [
-                'status' => 'paid',
-                'payment_id' => 'pay_' . $this->faker->uuid,
-                'payment_processed_at' => now(),
-            ];
-        });
+        $this->attributes['amount'] = $amount;
+        return $this;
     }
-    
-    public function processing()
+
+    public function inState(string $state): self
     {
-        return $this->paid()->state(function (array $attributes) {
-            return [
-                'status' => 'processing',
-                'inventory_reserved_at' => now(),
-            ];
-        });
+        $this->attributes['status'] = $state;
+        return $this;
     }
-    
-    public function shipped()
+
+    public function withCustomer(string $email): self
     {
-        return $this->processing()->state(function (array $attributes) {
-            return [
-                'status' => 'shipped',
-                'tracking_number' => 'TRK' . $this->faker->uuid,
-                'shipped_at' => now(),
-            ];
-        });
+        $this->attributes['customer_email'] = $email;
+        return $this;
     }
-    
-    public function withValidPayment()
+
+    public function build(): Order
     {
-        return $this->afterCreating(function (Order $order) {
-            $order->customer->payment_methods()->create([
-                'type' => 'credit_card',
-                'is_valid' => true,
-                'is_default' => true,
-            ]);
-        });
+        return Order::factory()->create($this->attributes);
     }
+}
+
+// Usage in tests
+public function test_with_builder()
+{
+    $order = OrderBuilder::anOrder()
+        ->withAmount(100.00)
+        ->inState('pending')
+        ->withCustomer('test@example.com')
+        ->build();
+
+    $this->assertStateEquals('pending', $order);
 }
 ```
 
-### Test Database Helpers
+## 📊 Test Coverage
 
-```php
-<?php
+### Measuring Coverage
 
-namespace Tests\Concerns;
+```bash
+# Run tests with coverage
+php artisan test --coverage
 
-trait StateMachineTestHelpers
-{
-    protected function createOrderInState(string $state, array $attributes = [])
-    {
-        $order = Order::factory()->create($attributes);
-        
-        // Transition to desired state
-        $this->transitionOrderToState($order, $state);
-        
-        return $order;
-    }
-    
-    protected function transitionOrderToState($order, string $targetState)
-    {
-        $paths = [
-            'paid' => ['pay'],
-            'processing' => ['pay', 'process'],
-            'shipped' => ['pay', 'process', 'ship'],
-            'delivered' => ['pay', 'process', 'ship', 'deliver'],
-        ];
-        
-        if (!isset($paths[$targetState])) {
-            throw new \InvalidArgumentException("Unknown target state: {$targetState}");
-        }
-        
-        foreach ($paths[$targetState] as $transition) {
-            if ($order->canTransition($transition)) {
-                $order->transition($transition);
-            }
-        }
-        
-        return $order;
-    }
-    
-    protected function assertWorkflowPath(array $expectedPath, $model)
-    {
-        $history = $model->stateHistory()->orderBy('created_at')->get();
-        $actualPath = $history->pluck('to_state')->toArray();
-        
-        $this->assertEquals($expectedPath, $actualPath, 'Workflow path does not match expected sequence');
-    }
-}
+# Generate HTML coverage report
+php artisan test --coverage-html coverage-report
 ```
 
-## 🚀 Integration Testing
+### Critical Test Areas
 
-### API Testing
+Ensure you cover these areas:
 
-```php
-<?php
+1. **All State Transitions** - Test every valid transition
+2. **Guard Logic** - Test all guard conditions
+3. **Action Side Effects** - Verify all action behaviors
+4. **Error Conditions** - Test invalid transitions
+5. **Event Firing** - Verify events are dispatched
+6. **History Recording** - Check audit trail
+7. **Performance** - Test with realistic data volumes
 
-namespace Tests\Feature\Api;
-
-use App\Models\Order;
-use Tests\TestCase;
-
-class OrderWorkflowApiTest extends TestCase
-{
-    public function test_payment_endpoint()
-    {
-        $order = Order::factory()->create();
-        
-        $response = $this->postJson("/api/orders/{$order->id}/pay", [
-            'payment_method' => 'credit_card',
-            'payment_token' => 'tok_123'
-        ]);
-        
-        $response->assertOk()
-                ->assertJson([
-                    'status' => 'paid',
-                    'message' => 'Payment processed successfully'
-                ]);
-        
-        StateMachineTester::assertInState($order->fresh(), 'paid');
-    }
-    
-    public function test_invalid_transition_returns_error()
-    {
-        $order = Order::factory()->create(); // starts in 'pending'
-        
-        $response = $this->postJson("/api/orders/{$order->id}/ship");
-        
-        $response->assertStatus(422)
-                ->assertJson([
-                    'error' => 'Invalid transition'
-                ]);
-    }
-}
-```
-
-### Job Testing
-
-```php
-public function test_order_processing_job()
-{
-    Queue::fake();
-    
-    $order = Order::factory()->create();
-    $order->transition('pay');
-    
-    // Assert job was dispatched
-    Queue::assertPushed(ProcessOrderJob::class, function ($job) use ($order) {
-        return $job->order->id === $order->id;
-    });
-    
-    // Execute the job
-    $job = new ProcessOrderJob($order);
-    $job->handle();
-    
-    // Assert state change
-    StateMachineTester::assertInState($order->fresh(), 'processing');
-}
-```
-
-## 📊 Performance Testing
-
-### Testing State Machine Performance
-
-```php
-<?php
-
-namespace Tests\Performance;
-
-use App\Models\Order;
-use Tests\TestCase;
-
-class StateMachinePerformanceTest extends TestCase
-{
-    public function test_bulk_transitions_performance()
-    {
-        $orders = Order::factory()->count(1000)->create();
-        
-        $start = microtime(true);
-        
-        foreach ($orders as $order) {
-            if ($order->canTransition('pay')) {
-                $order->transition('pay');
-            }
-        }
-        
-        $duration = microtime(true) - $start;
-        
-        $this->assertLessThan(5.0, $duration, 'Bulk transitions should complete in under 5 seconds');
-    }
-    
-    public function test_guard_resolution_caching()
-    {
-        $order = Order::factory()->create();
-        
-        // First call (should cache)
-        $start = microtime(true);
-        $order->canTransition('pay');
-        $firstCallDuration = microtime(true) - $start;
-        
-        // Second call (should use cache)
-        $start = microtime(true);
-        $order->canTransition('pay');
-        $secondCallDuration = microtime(true) - $start;
-        
-        $this->assertLessThan($firstCallDuration, $secondCallDuration, 'Cached call should be faster');
-    }
-}
-```
-
-## 🚀 Best Practices
+## 🧪 Testing Best Practices
 
 ### Test Organization
 
-1. **Separate concerns** - Unit tests for guards/actions, integration tests for workflows
-2. **Use factories** - Create models in different states easily
-3. **Mock dependencies** - Isolate state machine logic from external services
-4. **Test edge cases** - Invalid states, failed guards, exception handling
-5. **Performance testing** - Ensure state machines scale with your application
+```php
+// Organize tests by concern
+tests/
+├── Feature/
+│   ├── OrderWorkflowTest.php      # End-to-end workflows
+│   ├── StateEventsTest.php        # Event integration
+│   └── StateHistoryTest.php       # History functionality
+├── Unit/
+│   ├── Guards/
+│   │   ├── PaymentGuardTest.php
+│   │   └── InventoryGuardTest.php
+│   └── Actions/
+│       ├── ProcessPaymentTest.php
+│       └── SendEmailTest.php
+└── Integration/
+    └── StateMachineIntegrationTest.php
+```
 
-### Test Coverage
+### Test Naming Conventions
 
-Ensure comprehensive coverage of:
-- All state transitions
-- All guard conditions (pass/fail scenarios)
-- All action executions and side effects
-- Event dispatch and handling
-- History recording
-- Error conditions and exception handling
+```php
+// Use descriptive test names
+public function test_order_can_be_paid_when_amount_is_positive()
+public function test_order_cannot_be_shipped_before_payment()
+public function test_cancelled_orders_trigger_refund_process()
+```
 
-## 🚀 Next Steps
+### Database Considerations
 
-Now that you understand testing, explore:
+```php
+// Use transactions for faster tests
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 
-### Core Features
-- [⚙️ Configuration Guide](Configuration-Guide) - Advanced configuration
-- [🛠️ Console Commands](Console-Commands) - CLI tools for testing
-- [📊 State History](State-History) - Test history functionality
+class OrderStateMachineTest extends TestCase
+{
+    use DatabaseTransactions;
+    
+    // Tests will automatically rollback
+}
+```
 
-### Examples and Patterns
-- [💡 Examples Collection](Examples-Collection) - Testing examples
-- [📦 Order Workflow](Order-Workflow-Example) - Complete test suite
-- [🔄 User Workflow](User-Workflow-Guide) - Advanced testing patterns
 
-### Advanced Topics
-- [🎯 Events System](Events-System) - Event testing
-- [🛡️ Guards & Actions](Guards-&-Actions) - Guard and action testing
-
-Ready to explore CLI tools? Check out [🛠️ Console Commands](Console-Commands)!

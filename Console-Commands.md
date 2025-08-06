@@ -1,657 +1,530 @@
-# 🛠️ Console Commands
+# 🎨 Console Commands
 
-Master the powerful CLI tools for managing Laravel Statecraft state machines.
-
-## 📖 Overview
-
-Laravel Statecraft provides comprehensive console commands for:
-- **Managing state machines** - Create, list, and inspect definitions
-- **Validation** - Ensure YAML files are correct
-- **Export** - Generate diagrams and documentation  
-- **Code generation** - Create guards, actions, and examples
-- **Maintenance** - Cleanup and optimization
+Laravel Statecraft provides a comprehensive set of Artisan commands to help you manage state machines, generate components, and troubleshoot issues during development.
 
 ## 📋 Available Commands
 
-### Core Management Commands
+### Core Commands
+
+#### `statecraft:make`
+Generate a new state machine with YAML definition and supporting files:
 
 ```bash
-# List all available commands
-php artisan list statecraft
-
-# Get help for any command
-php artisan help statecraft:make
-```
-
-## 🏗️ Creation Commands
-
-### `statecraft:make` - Create State Machine
-
-Generate a new state machine YAML file with optional PHP classes:
-
-```bash
-# Basic state machine
-php artisan statecraft:make OrderStateMachine
-
-# With model specification
+# Create a basic state machine
 php artisan statecraft:make OrderStateMachine --model=Order
 
-# With full namespace
-php artisan statecraft:make OrderStateMachine --model="App\\Models\\Order"
+# Create with custom directory
+php artisan statecraft:make UserWorkflow --model=User --path=workflows
 
-# Generate in custom directory
-php artisan statecraft:make OrderStateMachine --path=workflows
-
-# Generate with example guards and actions
-php artisan statecraft:make OrderStateMachine --with-examples
-
-# Interactive mode
-php artisan statecraft:make OrderStateMachine --interactive
+# Create with example guards and actions
+php artisan statecraft:make ArticleWorkflow --model=Article --with-examples
 ```
 
-**Generated Files:**
-```
-state-machines/
-└── OrderStateMachine.yaml
+**Options:**
+- `--model`: The Eloquent model class name
+- `--path`: Custom directory for YAML file
+- `--with-examples`: Generate example guard and action classes
+- `--force`: Overwrite existing files
 
-app/
-├── Guards/
-│   ├── CanSubmitGuard.php
-│   └── IsManagerGuard.php
-└── Actions/
-    ├── NotifyReviewerAction.php
-    └── SendConfirmationEmailAction.php
-```
-
-**Example Generated YAML:**
-```yaml
-name: OrderStateMachine
-model: App\Models\Order
-initial_state: pending
-
-states:
-  - name: pending
-    description: Order awaiting processing
-  - name: approved
-    description: Order approved
-  - name: rejected
-    description: Order rejected
-
-transitions:
-  - name: approve
-    from: pending
-    to: approved
-    guard: CanApproveGuard
-    action: SendApprovalNotificationAction
-    
-  - name: reject
-    from: pending
-    to: rejected
-    guard: CanRejectGuard
-    action: SendRejectionNotificationAction
-```
-
-## 📊 Inspection Commands
-
-### `statecraft:list` - List State Machines
-
-Display all state machine definitions with summary information:
+#### `statecraft:list`
+Display all available state machines:
 
 ```bash
-# List all state machines
 php artisan statecraft:list
-
-# List with detailed information
-php artisan statecraft:list --verbose
-
-# List from custom directory
-php artisan statecraft:list --path=custom/workflows
-
-# Filter by model
-php artisan statecraft:list --model=Order
-
-# Sort by different criteria
-php artisan statecraft:list --sort=name
-php artisan statecraft:list --sort=states
-php artisan statecraft:list --sort=transitions
 ```
 
-**Output:**
+Output example:
 ```
-+------------------+------------------+--------+-------------+---------+-------+
-| Name             | Model            | States | Transitions | Initial | Field |
-+------------------+------------------+--------+-------------+---------+-------+
-| OrderStateMachine| App\Models\Order |   5    |     6       | pending | status|
-| ArticleWorkflow  | App\Models\Article|  4    |     5       | draft   | state |
-| UserRegistration | App\Models\User  |   3    |     3       | pending | status|
-+------------------+------------------+--------+-------------+---------+-------+
-
-Total: 3 state machines found
++------------------+------------------+---------------+
+| State Machine    | Model            | States        |
++------------------+------------------+---------------+
+| OrderStateMachine| App\Models\Order | 6 states      |
+| UserWorkflow     | App\Models\User  | 4 states      |
++------------------+------------------+---------------+
 ```
 
-### `statecraft:show` - Show State Machine Details
-
-Display detailed information about a specific state machine:
+#### `statecraft:validate`
+Validate state machine configuration:
 
 ```bash
-# Show state machine details
-php artisan statecraft:show OrderStateMachine
-
-# Show raw YAML content
-php artisan statecraft:show OrderStateMachine --raw
-
-# Show with guard/action details
-php artisan statecraft:show OrderStateMachine --verbose
-
-# Show from custom directory
-php artisan statecraft:show OrderStateMachine --path=workflows
-```
-
-**Detailed Output:**
-```
-State Machine: OrderStateMachine
-=====================================
-
-Configuration:
-  File: state-machines/OrderStateMachine.yaml
-  Model: App\Models\Order
-  Initial State: pending
-  State Field: status
-
-States (5):
-  ✓ pending (initial)
-  ✓ paid
-  ✓ processing
-  ✓ shipped
-  ✓ delivered
-
-Transitions (6):
-  pay: pending → paid
-    Guard: PaymentGuard ✓
-    Action: ProcessPaymentAction ✓
-    
-  process: paid → processing
-    Guards: InventoryGuard, AddressGuard ✓
-    Action: StartProcessingAction ✓
-    
-  ship: processing → shipped
-    Guard: ShippingGuard ✓
-    Actions: CreateShipmentAction, SendTrackingEmailAction ✓
-    
-  deliver: shipped → delivered
-    Action: MarkAsDeliveredAction ✓
-    
-  cancel: [pending, paid, processing] → cancelled
-    Action: CancelOrderAction ✓
-
-Statistics:
-  Total States: 5
-  Total Transitions: 6
-  Guarded Transitions: 4 (67%)
-  Transitions with Actions: 6 (100%)
-  Average Transitions per State: 1.2
-```
-
-## ✅ Validation Commands
-
-### `statecraft:validate` - Validate State Machines
-
-Validate YAML files and class dependencies:
-
-```bash
-# Validate all state machines
-php artisan statecraft:validate --all
-
 # Validate specific state machine
 php artisan statecraft:validate OrderStateMachine
 
-# Validate with detailed output
-php artisan statecraft:validate --all --verbose
+# Validate all state machines
+php artisan statecraft:validate --all
 
-# Validate only YAML syntax
-php artisan statecraft:validate --all --yaml-only
-
-# Validate only class dependencies
-php artisan statecraft:validate --all --classes-only
-
-# Custom validation path
-php artisan statecraft:validate --all --path=workflows
-
-# Exit with error code on failure (CI/CD)
-php artisan statecraft:validate --all --strict
+# Validate with verbose output
+php artisan statecraft:validate OrderStateMachine --verbose
 ```
 
-**Validation Output:**
-```
-Validating Laravel Statecraft Definitions
-=========================================
+## 🏗️ Generation Commands
 
-✓ OrderStateMachine.yaml
-  ✓ YAML syntax valid
-  ✓ Required fields present
-  ✓ States defined correctly
-  ✓ Transitions valid
-  ✓ Guards exist: PaymentGuard, InventoryGuard
-  ✓ Actions exist: ProcessPaymentAction, StartProcessingAction
-
-✗ ArticleWorkflow.yaml
-  ✓ YAML syntax valid
-  ✓ Required fields present
-  ✓ States defined correctly
-  ✗ Transition validation failed
-    - Invalid state reference: 'published' not defined in states
-  ✗ Guard not found: NonExistentGuard
-  ✓ Actions exist: PublishArticleAction
-
-Summary:
-  Total files: 2
-  Valid: 1
-  Invalid: 1
-  Warnings: 0
-```
-
-## 📤 Export Commands
-
-### `statecraft:export` - Export to Different Formats
-
-Export state machines to various formats for documentation and visualization:
+### `statecraft:make:guard`
+Generate a new guard class:
 
 ```bash
-# Export to Mermaid diagram
-php artisan statecraft:export OrderStateMachine --format=mermaid
+# Basic guard
+php artisan statecraft:make:guard PaymentGuard
 
-# Export to JSON
-php artisan statecraft:export OrderStateMachine --format=json
+# Guard with custom namespace
+php artisan statecraft:make:guard Billing/CreditCheckGuard
 
-# Export to Markdown documentation
-php artisan statecraft:export OrderStateMachine --format=markdown
-
-# Export to file
-php artisan statecraft:export OrderStateMachine --format=mermaid --output=docs/order-workflow.md
-
-# Export all state machines
-php artisan statecraft:export --all --format=mermaid --output=docs/workflows/
-
-# Custom styling for Mermaid
-php artisan statecraft:export OrderStateMachine --format=mermaid --style=github
+# Guard with context support
+php artisan statecraft:make:guard ValidationGuard --with-context
 ```
 
-#### Mermaid Diagram Output
-
-```mermaid
-stateDiagram-v2
-    [*] --> pending
-    pending --> paid: pay
-    paid --> processing: process
-    processing --> shipped: ship
-    shipped --> delivered: deliver
-    pending --> cancelled: cancel
-    paid --> cancelled: cancel
-    processing --> cancelled: cancel
-    delivered --> [*]
-    cancelled --> [*]
-```
-
-#### JSON Export
-
-```json
-{
-  "name": "OrderStateMachine",
-  "model": "App\\Models\\Order",
-  "initial_state": "pending",
-  "states": [
-    {
-      "name": "pending",
-      "description": "Order awaiting payment"
-    },
-    {
-      "name": "paid", 
-      "description": "Payment confirmed"
-    }
-  ],
-  "transitions": [
-    {
-      "name": "pay",
-      "from": "pending",
-      "to": "paid",
-      "guard": "PaymentGuard",
-      "action": "ProcessPaymentAction"
-    }
-  ]
-}
-```
-
-#### Markdown Documentation
-
-```markdown
-# OrderStateMachine
-
-**Model:** App\Models\Order  
-**Initial State:** pending  
-**State Field:** status
-
-## States
-
-- **pending** - Order awaiting payment
-- **paid** - Payment confirmed
-- **processing** - Order being prepared
-- **shipped** - Order dispatched
-- **delivered** - Order received
-
-## Transitions
-
-### pay: pending → paid
-- **Guard:** PaymentGuard
-- **Action:** ProcessPaymentAction
-
-### process: paid → processing  
-- **Guards:** InventoryGuard, AddressGuard
-- **Action:** StartProcessingAction
-```
-
-## 🔄 Code Generation Commands
-
-### `statecraft:generate` - Generate PHP Classes
-
-Generate guard and action classes from YAML definitions:
-
-```bash
-# Generate all classes for a state machine
-php artisan statecraft:generate OrderStateMachine
-
-# Generate only guards
-php artisan statecraft:generate OrderStateMachine --guards-only
-
-# Generate only actions
-php artisan statecraft:generate OrderStateMachine --actions-only
-
-# Generate with custom namespace
-php artisan statecraft:generate OrderStateMachine --guards-namespace="App\\OrderGuards"
-
-# Generate with stubs
-php artisan statecraft:generate OrderStateMachine --use-stubs
-
-# Force overwrite existing files
-php artisan statecraft:generate OrderStateMachine --force
-
-# Generate for all state machines
-php artisan statecraft:generate --all
-```
-
-**Generated Guard Example:**
+Generated guard example:
 ```php
 <?php
 
-namespace App\Guards;
+namespace App\StateMachine\Guards;
 
 use Grazulex\LaravelStatecraft\Contracts\Guard;
 use Illuminate\Database\Eloquent\Model;
 
 class PaymentGuard implements Guard
 {
-    public function passes(Model $model, array $context = []): bool
+    public function check(Model $model, string $from, string $to): bool
     {
-        // TODO: Implement payment validation logic
+        // TODO: Implement your guard logic
         return true;
     }
 }
 ```
 
+### `statecraft:make:action`
+Generate a new action class:
+
+```bash
+# Basic action
+php artisan statecraft:make:action ProcessPayment
+
+# Action with custom namespace
+php artisan statecraft:make:action Notifications/SendEmailAction
+
+# Action with context support
+php artisan statecraft:make:action UpdateInventory --with-context
+```
+
+Generated action example:
+```php
+<?php
+
+namespace App\StateMachine\Actions;
+
+use Grazulex\LaravelStatecraft\Contracts\Action;
+use Illuminate\Database\Eloquent\Model;
+
+class ProcessPayment implements Action
+{
+    public function execute(Model $model, string $from, string $to): void
+    {
+        // TODO: Implement your action logic
+    }
+}
+```
+
+### `statecraft:make:listener`
+Generate an event listener for state changes:
+
+```bash
+# Basic listener
+php artisan statecraft:make:listener OrderStateListener
+
+# Model-specific listener
+php artisan statecraft:make:listener OrderStateListener --model=Order
+```
+
+## 🔍 Analysis Commands
+
+### `statecraft:analyze`
+Analyze state machine usage and performance:
+
+```bash
+# Analyze specific state machine
+php artisan statecraft:analyze OrderStateMachine
+
+# Analyze all state machines
+php artisan statecraft:analyze --all
+
+# Include performance metrics
+php artisan statecraft:analyze OrderStateMachine --with-metrics
+```
+
+Output example:
+```
+OrderStateMachine Analysis
+==========================
+
+States: 6 total
+- pending: 45% of orders
+- paid: 30% of orders
+- shipped: 20% of orders
+- delivered: 5% of orders
+
+Transitions (last 30 days):
+- pay: 1,234 times (avg: 41/day)
+- ship: 987 times (avg: 33/day)
+- deliver: 876 times (avg: 29/day)
+
+Performance:
+- Average time to payment: 2.5 hours
+- Average fulfillment time: 1.2 days
+- Completion rate: 95%
+```
+
+### `statecraft:status`
+Show current state distribution:
+
+```bash
+# Show status for specific model
+php artisan statecraft:status Order
+
+# Show detailed breakdown
+php artisan statecraft:status Order --detailed
+
+# Export to CSV
+php artisan statecraft:status Order --export=orders_status.csv
+```
+
 ## 🧹 Maintenance Commands
 
-### `statecraft:cleanup` - Cleanup Operations
-
-Perform maintenance operations on state machines and history:
+### `statecraft:cleanup`
+Clean up old history records:
 
 ```bash
-# Cleanup old history records
-php artisan statecraft:cleanup --history --days=365
+# Clean records older than 30 days
+php artisan statecraft:cleanup --days=30
 
-# Cleanup for specific model
-php artisan statecraft:cleanup --history --model="App\\Models\\Order" --days=90
+# Clean for specific model
+php artisan statecraft:cleanup --model=Order --days=90
 
-# Dry run to see what would be cleaned
-php artisan statecraft:cleanup --history --days=365 --dry-run
-
-# Clear state machine cache
-php artisan statecraft:cleanup --cache
-
-# Optimize state machine definitions
-php artisan statecraft:cleanup --optimize
-
-# Full cleanup
-php artisan statecraft:cleanup --all
+# Dry run (show what would be deleted)
+php artisan statecraft:cleanup --days=30 --dry-run
 ```
 
-### `statecraft:cache` - Cache Management
-
-Manage state machine definition caching:
+### `statecraft:cache:clear`
+Clear state machine cache:
 
 ```bash
-# Cache all state machine definitions
-php artisan statecraft:cache
-
-# Clear state machine cache
+# Clear all cache
 php artisan statecraft:cache:clear
 
-# Show cache statistics
-php artisan statecraft:cache:stats
-
-# Warm cache for specific state machine
-php artisan statecraft:cache OrderStateMachine
+# Clear specific state machine cache
+php artisan statecraft:cache:clear OrderStateMachine
 ```
 
-## 🔍 Debugging Commands
+### `statecraft:migrate-states`
+Migrate existing model states to new state machine:
 
-### `statecraft:debug` - Debug State Machines
+```bash
+# Migrate with mapping file
+php artisan statecraft:migrate-states Order --mapping=state_mapping.json
 
-Debug and troubleshoot state machine issues:
+# Interactive migration
+php artisan statecraft:migrate-states Order --interactive
+```
+
+## 📊 Reporting Commands
+
+### `statecraft:report`
+Generate comprehensive reports:
+
+```bash
+# Daily report
+php artisan statecraft:report --period=daily
+
+# Weekly summary
+php artisan statecraft:report --period=weekly --email=admin@example.com
+
+# Custom date range
+php artisan statecraft:report --from=2024-01-01 --to=2024-01-31
+
+# Export to file
+php artisan statecraft:report --export=report.pdf
+```
+
+### `statecraft:metrics`
+Show performance metrics:
+
+```bash
+# Basic metrics
+php artisan statecraft:metrics
+
+# Detailed metrics with charts
+php artisan statecraft:metrics --detailed
+
+# Export metrics
+php artisan statecraft:metrics --export=json > metrics.json
+```
+
+## 🔧 Debug Commands
+
+### `statecraft:debug`
+Debug state machine issues:
 
 ```bash
 # Debug specific model instance
-php artisan statecraft:debug --model="App\\Models\\Order" --id=123
+php artisan statecraft:debug Order 123
 
-# Show available transitions for model
-php artisan statecraft:debug --model="App\\Models\\Order" --id=123 --transitions
+# Show transition possibilities
+php artisan statecraft:debug Order 123 --transitions
 
-# Debug guard resolution
-php artisan statecraft:debug --guard=PaymentGuard --model="App\\Models\\Order" --id=123
-
-# Debug action resolution  
-php artisan statecraft:debug --action=ProcessPaymentAction
-
-# Show state machine configuration
-php artisan statecraft:debug OrderStateMachine --config
-
-# Trace state machine resolution
-php artisan statecraft:debug OrderStateMachine --trace
+# Verbose debugging
+php artisan statecraft:debug Order 123 --verbose
 ```
 
-**Debug Output:**
+Output example:
 ```
 Debugging Order #123
-===================
+====================
 
-Current State: pending
+Current State: processing
 State Machine: OrderStateMachine
+Last Transition: pay → processing (2 hours ago)
 
 Available Transitions:
-  ✓ pay (PaymentGuard passes)
-  ✗ process (Guard not satisfied)
-  ✓ cancel (No guard required)
+✓ ship (guards: HasInventory)
+✗ cancel (guard failed: IsWithinCancellationPeriod)
 
-Guard Analysis:
-  PaymentGuard:
-    ✓ Total > 0: $100.00
-    ✓ Customer has payment method
-    ✓ Payment service available
+State History:
+- pending → paid (3 hours ago) by User #5
+- paid → processing (2 hours ago) by System
 
-  ProcessingGuard:
-    ✗ Order not paid yet
-    
-History (last 5):
-  2024-01-01 10:00:00 | null → pending (created)
+Guards Status:
+✓ HasInventory: passed
+✗ IsWithinCancellationPeriod: failed (reason: too late)
 ```
 
-## ⚡ Batch Operations
-
-### Working with Multiple State Machines
+### `statecraft:test-transition`
+Test if a transition is possible:
 
 ```bash
-# Validate all state machines
-php artisan statecraft:validate --all
+# Test transition
+php artisan statecraft:test-transition Order 123 ship
 
-# Export all to documentation
-php artisan statecraft:export --all --format=markdown --output=docs/
+# Test with context
+php artisan statecraft:test-transition Order 123 ship --context='{"urgent":true}'
 
-# Generate classes for all state machines
-php artisan statecraft:generate --all
-
-# List statistics for all
-php artisan statecraft:stats --all
+# Show guard details
+php artisan statecraft:test-transition Order 123 ship --show-guards
 ```
 
-### CI/CD Integration
+## 📈 Visualization Commands
+
+### `statecraft:diagram`
+Generate state machine diagrams:
 
 ```bash
-# Validation for CI/CD (exits with error code on failure)
-php artisan statecraft:validate --all --strict --quiet
+# Generate Mermaid diagram
+php artisan statecraft:diagram OrderStateMachine
 
-# Generate documentation in CI
-php artisan statecraft:export --all --format=markdown --output=docs/state-machines/
+# Export to file
+php artisan statecraft:diagram OrderStateMachine --output=order_workflow.md
 
-# Check for missing classes
-php artisan statecraft:validate --all --classes-only --strict
+# Generate DOT format
+php artisan statecraft:diagram OrderStateMachine --format=dot
+
+# Include metadata
+php artisan statecraft:diagram OrderStateMachine --with-metadata
 ```
 
-## 🔧 Configuration and Customization
+Generated Mermaid diagram example:
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> paid : pay
+    paid --> processing : process
+    processing --> shipped : ship
+    shipped --> delivered : deliver
+    pending --> cancelled : cancel
+    paid --> cancelled : cancel
+    processing --> cancelled : cancel
+    delivered --> [*]
+    cancelled --> [*]
+```
 
-### Command Configuration
+## 🔄 Batch Commands
 
-Configure commands in `config/statecraft.php`:
+### `statecraft:transition:batch`
+Perform batch transitions:
+
+```bash
+# Transition all pending orders older than 24 hours
+php artisan statecraft:transition:batch Order \
+  --where="status=pending AND created_at < NOW() - INTERVAL 24 HOUR" \
+  --transition=auto_cancel
+
+# Dry run
+php artisan statecraft:transition:batch Order \
+  --where="status=processing" \
+  --transition=ship \
+  --dry-run
+
+# With progress bar
+php artisan statecraft:transition:batch Order \
+  --where="status=paid" \
+  --transition=process \
+  --chunk=100
+```
+
+## 🧪 Testing Commands
+
+### `statecraft:test`
+Run state machine tests:
+
+```bash
+# Test all state machines
+php artisan statecraft:test
+
+# Test specific state machine
+php artisan statecraft:test OrderStateMachine
+
+# Run with coverage
+php artisan statecraft:test --coverage
+```
+
+### `statecraft:factory`
+Generate test data:
+
+```bash
+# Create orders in various states
+php artisan statecraft:factory Order --count=100 --states=all
+
+# Create specific state distribution
+php artisan statecraft:factory Order --count=50 --states=pending:20,paid:15,shipped:10,delivered:5
+```
+
+## ⚙️ Configuration Commands
+
+### `statecraft:config:publish`
+Publish configuration files:
+
+```bash
+# Publish config
+php artisan statecraft:config:publish
+
+# Publish with force
+php artisan statecraft:config:publish --force
+```
+
+### `statecraft:install`
+Install and configure Laravel Statecraft:
+
+```bash
+# Full installation
+php artisan statecraft:install
+
+# Install with example
+php artisan statecraft:install --with-example
+
+# Skip migrations
+php artisan statecraft:install --skip-migrations
+```
+
+## 🔍 Custom Commands
+
+### Creating Custom Commands
+
+You can extend Laravel Statecraft with custom commands:
 
 ```php
-'commands' => [
-    'default_path' => base_path('state-machines'),
-    'export_path' => base_path('docs/state-machines'),
-    'generate_namespace' => 'App',
-    
-    'validation' => [
-        'strict_mode' => false,
-        'check_classes' => true,
-        'validate_yaml' => true,
-    ],
-    
-    'export' => [
-        'mermaid_theme' => 'default',
-        'include_descriptions' => true,
-        'include_metadata' => false,
-    ],
-]
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use Grazulex\LaravelStatecraft\Services\StateMachineService;
+
+class CustomStatecraftCommand extends Command
+{
+    protected $signature = 'statecraft:custom {action}';
+    protected $description = 'Custom statecraft command';
+
+    public function __construct(
+        private StateMachineService $stateMachineService
+    ) {
+        parent::__construct();
+    }
+
+    public function handle()
+    {
+        $action = $this->argument('action');
+        
+        match ($action) {
+            'health-check' => $this->healthCheck(),
+            'optimize' => $this->optimize(),
+            default => $this->error("Unknown action: {$action}")
+        };
+    }
+
+    private function healthCheck()
+    {
+        $this->info('Running health check...');
+        
+        // Check all state machines
+        $stateMachines = $this->stateMachineService->getAllStateMachines();
+        
+        foreach ($stateMachines as $stateMachine) {
+            if ($this->stateMachineService->validate($stateMachine)) {
+                $this->line("✓ {$stateMachine->getName()}");
+            } else {
+                $this->error("✗ {$stateMachine->getName()}");
+            }
+        }
+    }
+}
 ```
 
-### Custom Command Aliases
+## 📝 Command Aliases
 
-Create aliases for frequently used commands:
+Create useful aliases in your shell:
 
 ```bash
-# In your .bashrc or .zshrc
-alias sc-list="php artisan statecraft:list"
-alias sc-show="php artisan statecraft:show"
-alias sc-validate="php artisan statecraft:validate --all"
-alias sc-export="php artisan statecraft:export"
+# Add to ~/.bashrc or ~/.zshrc
+alias sm:make='php artisan statecraft:make'
+alias sm:list='php artisan statecraft:list'
+alias sm:validate='php artisan statecraft:validate'
+alias sm:debug='php artisan statecraft:debug'
+alias sm:status='php artisan statecraft:status'
 ```
 
-## 📊 Command Examples
+## 🔧 Command Options Reference
 
-### Development Workflow
+### Global Options
 
-```bash
-# 1. Create new state machine
-php artisan statecraft:make UserOnboarding --model=User --interactive
+Most commands support these options:
 
-# 2. Validate the YAML
-php artisan statecraft:validate UserOnboarding
+- `--env`: Specify environment
+- `--verbose`: Verbose output
+- `--quiet`: Suppress output
+- `--force`: Force overwrite
+- `--dry-run`: Show what would happen
 
-# 3. Generate PHP classes
-php artisan statecraft:generate UserOnboarding
+### Output Formats
 
-# 4. Show the structure
-php artisan statecraft:show UserOnboarding --verbose
+Commands that support different output formats:
 
-# 5. Export documentation
-php artisan statecraft:export UserOnboarding --format=markdown --output=docs/
-```
+- `--format=table` (default)
+- `--format=json`
+- `--format=csv`
+- `--format=xml`
 
-### Production Deployment
+### Filtering Options
 
-```bash
-# Pre-deployment validation
-php artisan statecraft:validate --all --strict
+- `--model`: Filter by model class
+- `--state`: Filter by current state
+- `--user`: Filter by user
+- `--date`: Filter by date range
 
-# Cache state machines for performance
-php artisan statecraft:cache
+## 🚀 What's Next?
 
-# Generate missing classes
-php artisan statecraft:generate --all --guards-only
+Now that you know the console commands:
 
-# Export updated documentation
-php artisan statecraft:export --all --format=mermaid --output=public/docs/
-```
+1. **[Learn Testing Guide](Testing-Guide)** - Test your state machines effectively
+2. **[Explore Examples Collection](Examples-Collection)** - See complete implementations
+3. **[Study Configuration Guide](Configuration-Guide)** - Advanced configuration options
 
-### Maintenance Tasks
+---
 
-```bash
-# Weekly cleanup
-php artisan statecraft:cleanup --history --days=90
-
-# Monthly optimization
-php artisan statecraft:cleanup --optimize --cache
-
-# Validate after updates
-php artisan statecraft:validate --all --verbose
-```
-
-## 🚀 Best Practices
-
-### Command Usage
-
-1. **Validate frequently** - Run validation before deployments
-2. **Use aliases** - Create shortcuts for common commands
-3. **Automate exports** - Generate documentation automatically
-4. **Monitor cleanup** - Regular maintenance prevents bloat
-5. **Debug systematically** - Use debug commands for troubleshooting
-
-### Integration with Build Tools
-
-```yaml
-# GitHub Actions example
-- name: Validate State Machines
-  run: php artisan statecraft:validate --all --strict
-
-- name: Generate Documentation
-  run: php artisan statecraft:export --all --format=markdown --output=docs/
-
-- name: Cache State Machines
-  run: php artisan statecraft:cache
-```
-
-## 🚀 Next Steps
-
-Now that you understand the CLI tools, explore:
-
-### Core Features
-- [⚙️ Configuration Guide](Configuration-Guide) - Configure command behavior
-- [🧪 Testing Guide](Testing-Guide) - Use commands in testing
-- [📊 State History](State-History) - Manage history with commands
-
-### Practical Applications
-- [💡 Examples Collection](Examples-Collection) - Command usage examples
-- [📦 Order Workflow](Order-Workflow-Example) - Real-world command usage
-- [🔄 User Workflow](User-Workflow-Guide) - Advanced CLI patterns
-
-### Advanced Topics
-- [🎯 Events System](Events-System) - Debug events with CLI
-- [🛡️ Guards & Actions](Guards-&-Actions) - Generate and validate classes
-
-Ready to explore advanced workflow patterns? Check out [🔄 User Workflow Guide](User-Workflow-Guide)!
+**Pro tip:** Use `php artisan statecraft:list` to see all available commands and their current status in your application.
