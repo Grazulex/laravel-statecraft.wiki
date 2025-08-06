@@ -27,4 +27,4 @@
 
 ### Resources
 * [🔗 GitHub Repository](https://github.com/Grazulex/laravel-statecraft)
-* [📋 YAML Examples](examples)
+* [📚 Examples Collection](Examples-Collection)
