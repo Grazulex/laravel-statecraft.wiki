@@ -36,7 +36,7 @@ Schema::create('state_machine_histories', function (Blueprint $table) {
     $table->string('from_state');           // Previous state
     $table->string('to_state');             // New state
     $table->string('transition');           // Transition name
-    $table->json('context')->nullable();    // Additional context
+    $table->json('metadata')->nullable();   // Transition context (reason, actor, payload...)
     $table->unsignedBigInteger('user_id')->nullable(); // User who triggered
     $table->timestamp('transitioned_at');   // When it happened
     $table->timestamps();
@@ -75,6 +75,24 @@ if ($lastChange) {
     echo "At: {$lastChange->transitioned_at}";
 }
 ```
+
+### Storing Transition Context
+
+The context passed to a transition (reason, actor, any custom payload) is stored in the `metadata` column of the history record:
+
+```php
+$order->transition('paid', [
+    'reason' => 'Paid by bank transfer',
+    'actor_id' => auth()->id(),
+]);
+
+$record = $order->latestStateTransition();
+
+$record->metadata;     // ['reason' => 'Paid by bank transfer', 'actor_id' => 12]
+$record->custom_data;  // Alias of metadata
+```
+
+When no context is given, `metadata` is an empty array. The context is only stored when history is enabled (`statecraft.history.enabled`).
 
 ### History with Relationships
 

@@ -176,15 +176,29 @@ foreach ($availableTransitions as $transition) {
 
 ### Transition with Context
 
-Pass additional data to guards and actions:
+`transition()` accepts an optional context array as second argument (a reason, the actor, any custom payload):
 
 ```php
-$order->transitionTo('pay', [
+$order->transition('paid', [
+    'reason' => 'Paid by bank transfer',
+    'actor_id' => auth()->id(),
     'payment_method' => 'credit_card',
-    'amount' => 99.99,
-    'user_id' => auth()->id()
 ]);
+
+// Magic transition methods accept the context as first argument
+$order->approve(['reason' => 'Checked by finance']);
+
+// Checks can use the same context
+$order->canTransitionTo('paid', ['payment_method' => 'credit_card']);
+$order->getAvailableTransitions(['actor_id' => auth()->id()]);
 ```
+
+The context is:
+- passed to guards implementing `ContextAwareGuard` and actions implementing `ContextAwareAction`;
+- stored in the `metadata` column of the state history (when history is enabled);
+- exposed as `$event->context` on the `StateTransitioning` and `StateTransitioned` events.
+
+It defaults to `[]`, so existing calls such as `$order->transition('paid')` are unchanged.
 
 ## 🛡️ Basic Guards
 
@@ -195,11 +209,12 @@ Guards are conditions that must be met before a transition can occur:
 
 namespace App\StateMachine\Guards;
 
-use Grazulex\LaravelStatecraft\Contracts\GuardContract;
+use Grazulex\LaravelStatecraft\Contracts\ContextAwareGuard;
+use Illuminate\Database\Eloquent\Model;
 
-class PaymentGuard implements GuardContract
+class PaymentGuard implements ContextAwareGuard
 {
-    public function handle($model, array $context = []): bool
+    public function check(Model $model, string $from, string $to, array $context = []): bool
     {
         // Check if payment amount is valid
         $amount = $context['amount'] ?? $model->amount;
@@ -218,12 +233,13 @@ Actions are side effects that occur during transitions:
 
 namespace App\StateMachine\Actions;
 
-use Grazulex\LaravelStatecraft\Contracts\ActionContract;
+use Grazulex\LaravelStatecraft\Contracts\ContextAwareAction;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Mail;
 
-class ProcessPayment implements ActionContract
+class ProcessPayment implements ContextAwareAction
 {
-    public function handle($model, array $context = []): void
+    public function execute(Model $model, string $from, string $to, array $context = []): void
     {
         // Process the payment
         $paymentMethod = $context['payment_method'] ?? 'default';

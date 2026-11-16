@@ -14,24 +14,37 @@ use Grazulex\LaravelStatecraft\Events\StateTransitioned;
 
 // Event properties
 $event->model;          // The model instance
-$event->fromState;      // Previous state
-$event->toState;        // New state
-$event->transition;     // Transition name
-$event->context;        // Additional context data
+$event->from;           // Previous state
+$event->to;             // New state
+$event->guard;          // Guard used (or null)
+$event->action;         // Action executed (or null)
+$event->context;        // Context passed to transition() (array, [] by default)
 ```
 
-### StateTransitionAttempted Event
-Fired before a transition is attempted:
+### StateTransitioning Event
+Fired before the transition is applied (after guards have passed):
 
 ```php
-use Grazulex\LaravelStatecraft\Events\StateTransitionAttempted;
+use Grazulex\LaravelStatecraft\Events\StateTransitioning;
 
 // Event properties
 $event->model;          // The model instance
-$event->fromState;      // Current state
-$event->toState;        // Target state
-$event->transition;     // Transition name
-$event->context;        // Additional context data
+$event->from;           // Current state
+$event->to;             // Target state
+$event->guard;          // Guard used (or null)
+$event->action;         // Action about to run (or null)
+$event->context;        // Context passed to transition() (array, [] by default)
+```
+
+The `context` property contains the array passed to `$model->transition('state', [...])`, for example a reason or the actor:
+
+```php
+Event::listen(StateTransitioned::class, function (StateTransitioned $event) {
+    Log::info("{$event->from} -> {$event->to}", [
+        'reason' => $event->context['reason'] ?? null,
+        'actor_id' => $event->context['actor_id'] ?? null,
+    ]);
+});
 ```
 
 ### StateTransitionFailed Event

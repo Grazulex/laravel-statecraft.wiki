@@ -150,17 +150,17 @@ class PaymentValidationGuard implements Guard
 
 ### Guard with Context
 
-Guards can access additional context passed during transitions:
+A transition can carry a context array (a reason, the actor, any custom payload). To receive it, implement `ContextAwareGuard` instead of `Guard`. It extends `Guard`, so the guard can still be used anywhere a `Guard` is expected:
 
 ```php
 <?php
 
 namespace App\StateMachine\Guards;
 
-use Grazulex\LaravelStatecraft\Contracts\GuardWithContext;
+use Grazulex\LaravelStatecraft\Contracts\ContextAwareGuard;
 use Illuminate\Database\Eloquent\Model;
 
-class PaymentMethodGuard implements GuardWithContext
+class PaymentMethodGuard implements ContextAwareGuard
 {
     public function check(Model $model, string $from, string $to, array $context = []): bool
     {
@@ -174,11 +174,19 @@ class PaymentMethodGuard implements GuardWithContext
 
 Usage with context:
 ```php
-$order->transitionTo('pay', [
+$order->transition('paid', [
     'payment_method' => 'credit_card',
-    'user_id' => auth()->id()
+    'actor_id' => auth()->id(),
 ]);
+
+// The same context can be used to check a transition beforehand
+$order->canTransitionTo('paid', ['payment_method' => 'credit_card']);
 ```
+
+Notes:
+- The context is optional and defaults to `[]`.
+- Guards implementing only `Guard` keep working unchanged: they simply do not receive the context.
+- Context-aware guards also receive the context when they are used inside guard expressions (`and` / `or` / `not`).
 
 ## ⚙️ Actions
 
@@ -332,22 +340,22 @@ class UpdateOrderMetrics implements Action
 
 ### Action with Context
 
-Actions can access additional context:
+Actions receive the transition context by implementing `ContextAwareAction` (which extends `Action`). Actions implementing only `Action` keep working and do not receive it:
 
 ```php
 <?php
 
 namespace App\StateMachine\Actions;
 
-use Grazulex\LaravelStatecraft\Contracts\ActionWithContext;
+use Grazulex\LaravelStatecraft\Contracts\ContextAwareAction;
 use Illuminate\Database\Eloquent\Model;
 
-class ProcessPaymentWithMethod implements ActionWithContext
+class ProcessPaymentWithMethod implements ContextAwareAction
 {
     public function execute(Model $model, string $from, string $to, array $context = []): void
     {
         $paymentMethod = $context['payment_method'] ?? 'default';
-        $userId = $context['user_id'] ?? null;
+        $userId = $context['actor_id'] ?? null;
         
         // Process payment with specific method
         $result = PaymentProcessor::process($model, $paymentMethod);
@@ -495,10 +503,10 @@ class SendConfirmationEmailTest extends TestCase
 
 namespace App\StateMachine\Actions;
 
-use Grazulex\LaravelStatecraft\Contracts\ActionWithContext;
+use Grazulex\LaravelStatecraft\Contracts\ContextAwareAction;
 use Illuminate\Database\Eloquent\Model;
 
-class ConditionalNotification implements ActionWithContext
+class ConditionalNotification implements ContextAwareAction
 {
     public function execute(Model $model, string $from, string $to, array $context = []): void
     {
