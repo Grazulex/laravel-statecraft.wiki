@@ -174,6 +174,30 @@ foreach ($availableTransitions as $transition) {
 }
 ```
 
+### Explaining a Refused Transition
+
+`transition()` returns `false` and `canTransitionTo()` only returns a boolean. Use `explainTransition()` to know why a transition is refused. It returns `null` when the transition is allowed, otherwise a human-readable reason:
+
+```php
+if (! $order->transition('approved')) {
+    echo $order->explainTransition('approved');
+}
+
+// Possible reasons:
+// No transition is defined from the current state 'draft' to 'approved'.
+// State 'shipped' is not defined in the state machine.
+// Guard 'IsManager' refused the transition from 'pending' to 'approved'.
+// Guard expression {"and":["IsManager","HasMinimumAmount"]} refused the transition from 'pending' to 'approved'.
+```
+
+Like `canTransitionTo()`, it accepts an optional context passed to context-aware guards:
+
+```php
+$order->explainTransition('paid', ['payment_method' => 'credit_card']);
+```
+
+The same method is available on the manager: `StateMachineManager::explainTransition($model, $to, $context = [])`.
+
 ### Transition with Context
 
 `transition()` accepts an optional context array as second argument (a reason, the actor, any custom payload):

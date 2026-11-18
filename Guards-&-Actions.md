@@ -188,6 +188,20 @@ Notes:
 - Guards implementing only `Guard` keep working unchanged: they simply do not receive the context.
 - Context-aware guards also receive the context when they are used inside guard expressions (`and` / `or` / `not`).
 
+### Knowing Which Guard Refused a Transition
+
+`explainTransition()` returns `null` when a transition is allowed, otherwise the reason it is refused, including the name of the failing guard or the failing guard expression:
+
+```php
+$order->explainTransition('approved');
+// "Guard 'IsManager' refused the transition from 'pending' to 'approved'."
+
+$order->explainTransition('approved', ['reason' => 'Urgent']);
+// "Guard expression {"and":["IsManager","HasMinimumAmount"]} refused the transition from 'pending' to 'approved'."
+```
+
+For a guard expression, the whole expression is reported (as JSON), not the individual guard inside it.
+
 ## ⚙️ Actions
 
 Actions define what happens during a state transition. They handle side effects like sending emails, updating records, or calling external services.

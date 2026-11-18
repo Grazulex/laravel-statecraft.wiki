@@ -66,6 +66,19 @@ The database column that stores the current state (defaults to `status`):
 field: current_status
 ```
 
+#### `final`
+The list of final (terminal) states, where the workflow is allowed to end:
+```yaml
+state_machine:
+  name: order-workflow
+  model: App\Models\Order
+  states: [pending, paid, shipped, delivered, cancelled]
+  initial: pending
+  final: [delivered, cancelled]
+```
+
+`final` is only used by `statecraft:validate`. When it is set, any other state without outgoing transitions is reported as a sink state. When it is omitted, every state without outgoing transitions counts as final.
+
 #### `description`
 Human-readable description of the state machine:
 ```yaml
@@ -431,9 +444,12 @@ Laravel Statecraft validates your YAML configuration. Common validation rules:
 
 - All referenced states must be defined
 - Transitions must reference valid states
-- Guard and action classes must exist
-- No circular dependencies
+- Guard and action classes must exist, including every guard inside `and`/`or`/`not` expressions (short names are also looked up in `App\StateMachines\Guards` / `App\StateMachines\Actions`, and container bindings are accepted)
 - Initial state must be defined
+- Every state must be reachable from the initial state
+- States listed under `final` must be defined
+- No sink states: when `final` is set, a state without outgoing transitions must be listed as final
+- Every state must have a path to a final state (states caught in a loop with no exit are reported). Machines with no final state at all, such as an on/off toggle, are treated as cyclic by design and skip this check
 
 Use the validation command:
 ```bash

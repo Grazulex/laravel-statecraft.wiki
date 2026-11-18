@@ -57,6 +57,24 @@ php artisan statecraft:validate --all
 php artisan statecraft:validate OrderStateMachine --verbose
 ```
 
+The command reports:
+
+- structural errors (missing name, model, states, initial state or field)
+- transitions that reference undefined states, and states that cannot be reached from the initial state
+- model, guard and action classes that do not exist (guards nested in `and`/`or`/`not` expressions are checked too; short names are also looked up in `App\StateMachines\Guards` / `App\StateMachines\Actions`, and container bindings are accepted)
+- states listed under `final` that are not defined
+- sink states: when `final` is set, states that have no outgoing transitions but are not listed as final
+- states with no path to a final state, such as a loop with no exit. Without a `final` key, every state without outgoing transitions counts as final. A machine with no final state at all is treated as cyclic by design and skips this check
+
+Example output:
+
+```
+✗ order-workflow.yaml has validation errors:
+  - State 'on_hold' is a sink state: it has no outgoing transitions and is not declared as final
+  - State 'review' has no path to a final state
+  - Transition #2: Guard class 'App\Guards\IsManager' does not exist
+```
+
 ## 🏗️ Generation Commands
 
 ### `statecraft:make:guard`
