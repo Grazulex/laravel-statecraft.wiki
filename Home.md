@@ -13,7 +13,7 @@ Laravel Statecraft provides declarative state management through YAML configurat
 - **🛡️ Guards & Actions**: Pre/post transition validation and processing
 - **🔗 Model Integration**: Seamless Eloquent model integration
 - **🎨 CLI Tools**: Artisan commands for state machine management
-- **📈 Visualization**: Export state machines to Mermaid diagrams
+- **📈 Visualization**: Export state machines to Mermaid diagrams and Graphviz DOT graphs
 - **🧪 Test-Friendly**: Built-in testing utilities
 
 ## ⚡ Quick Start

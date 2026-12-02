@@ -75,6 +75,67 @@ Example output:
   - Transition #2: Guard class 'App\Guards\IsManager' does not exist
 ```
 
+#### `statecraft:export`
+Export a YAML state machine definition to another format:
+
+```bash
+# JSON
+php artisan statecraft:export order-workflow json
+
+# Mermaid state diagram
+php artisan statecraft:export order-workflow mermaid
+
+# Markdown documentation (includes a Mermaid diagram)
+php artisan statecraft:export order-workflow md
+
+# Graphviz DOT graph
+php artisan statecraft:export order-workflow dot --output=order-workflow.dot
+```
+
+**Arguments:**
+- `file`: The YAML file name (the `.yaml` extension is optional)
+- `format`: One of `json`, `mermaid`, `md`, `dot`
+
+**Options:**
+- `--path`: Custom directory to search for YAML files (defaults to `statecraft.state_machines_path`)
+- `--output`: Write the export to this file instead of printing it
+
+##### DOT format
+
+The `dot` format produces a [Graphviz](https://graphviz.org/) directed graph that can be rendered with the `dot` tool:
+
+```bash
+php artisan statecraft:export order-workflow dot --output=order-workflow.dot
+dot -Tsvg order-workflow.dot -o order-workflow.svg
+```
+
+In the generated graph:
+- a small point marks the entry into the initial state
+- every state is a node; states listed under `final`, and states without outgoing transitions, are drawn with a double border
+- every transition is an edge, labelled with its guard in brackets and its action after a slash (`[guard] / action`). Guard expressions (`and`/`or`/`not`) are shown as JSON
+- names and labels are quoted and escaped, so namespaced class names are safe
+
+Example output:
+
+```dot
+digraph "order-workflow" {
+    rankdir=LR;
+    label="order-workflow";
+    labelloc=t;
+    node [shape=box, style=rounded];
+
+    "__statecraft_initial__" [shape=point, label=""];
+    "__statecraft_initial__" -> "pending";
+
+    "pending";
+    "approved";
+    "rejected" [peripheries=2];
+
+    "pending" -> "approved" [label="[App\\Guards\\IsManager] / App\\Actions\\NotifyCustomer"];
+    "pending" -> "rejected";
+}
+```
+
 ## 🏗️ Generation Commands
 
 ### `statecraft:make:guard`

@@ -125,27 +125,54 @@ $userTransitions = $order->getStateHistory()
     ->count();
 ```
 
-### Time Analysis
+### Time Spent in a State
+
+The `HasStateHistory` trait computes durations from the recorded transitions:
 
 ```php
-// Get time spent in each state
 $order = Order::find(1);
-$history = $order->getStateHistory()->orderBy('transitioned_at');
 
-$timeInStates = [];
-$previousTime = $order->created_at;
+// When the model entered its current state (Carbon instance or null)
+$order->enteredCurrentStateAt();
 
-foreach ($history as $record) {
-    $state = $record->from_state;
-    $duration = $previousTime->diffInMinutes($record->transitioned_at);
-    
-    $timeInStates[$state] = ($timeInStates[$state] ?? 0) + $duration;
-    $previousTime = $record->transitioned_at;
-}
+// How long it has been in its current state (CarbonInterval or null)
+$order->timeInCurrentState()?->forHumans(); // "3 days 4 hours"
 
-// Time in current state
-$currentStateDuration = $previousTime->diffInMinutes(now());
-$timeInStates[$order->getCurrentState()] = $currentStateDuration;
+// Total time spent in a state, all stays added up (CarbonInterval)
+$order->timeInState('review')->totalHours;
+
+// Same, as a number of seconds
+$order->secondsInState('review');
+```
+
+How durations are computed:
+
+- `enteredCurrentStateAt()` uses the latest transition into the current state. Without any recorded transition, it falls back to the model's `created_at` (null if the model has none, and `timeInCurrentState()` then returns null).
+- `timeInState()` adds up every stay in the state. A stay still in progress counts until now. The time before the first recorded transition is counted from `created_at` when it is available.
+- Durations rely on the history, so history must be enabled (`statecraft.history.enabled`).
+
+### Finding Stuck Records
+
+Two query scopes list records that have not moved for a number of days:
+
+```php
+// Orders in "review" whose last transition is older than 3 days
+$stuck = Order::stuckInState('review', 3)->get();
+
+// Orders whose last transition, whatever the state, is older than 7 days
+$idle = Order::stuckFor(7)->get();
+```
+
+Records without any recorded transition are not returned by these scopes. The state column used by `stuckInState()` is the `field` of the model's state machine definition (`state` when the model does not use `HasStateMachine`).
+
+You can, for instance, run them from a scheduled task to notify the people in charge:
+
+```php
+Schedule::call(function () {
+    Order::stuckInState('review', 3)->each(
+        fn (Order $order) => $order->reviewer->notify(new OrderStuckInReview($order))
+    );
+})->daily();
 ```
 
 ### Workflow Analysis
